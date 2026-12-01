@@ -165,11 +165,18 @@ The whole OS is one static binary, `init`, which runs as root and contains the
 shell, the network stack, the desktop, and all built-in apps. This breaks several
 requirements in the ALXA DE brief:
 
-- **Never run everything as root.** Everything runs as root today.
+- **Never run everything as root.** Corrected after reading `boot.c`: the init
+  process and the network stack run as root, but a login session drops to the
+  login user (`setuid`, with a check that privileges are gone) before the shell or
+  desktop starts. So the desktop already runs unprivileged. What is still root: init,
+  the network setup, and the reboot and power-off calls.
 - **A crash in one app must not take down the desktop.** Built-in apps run in the
   desktop process. Only standalone apps are isolated. Calculator is the first
   standalone app.
-- **Components restart independently.** Impossible with one process.
+- **A crash must not end the session.** Before Phase 1 step 2, a crashed desktop
+  ended the session and returned to the login screen.
+- **Components restart independently.** Partly fixed in step 2 (the desktop worker
+  restarts). Full independence needs the shell and apps in separate processes.
 - **Single file size.** `gui.c` alone is 3,800 lines and holds the window manager,
   taskbar, Start menu, settings and desktop icons.
 
@@ -221,11 +228,11 @@ script (`build.sh`), which will be updated in the same change as each move.
 | Directory | Contents | Status |
 |---|---|---|
 | `lib/` | `gfx`, `imgcodec`, `cursorfile`, `registry`, `log`, `atomic` file writes | Partly exists in the top-level directory. Move later, no behaviour change. |
-| `shell/` | Window manager, taskbar, Start menu, desktop icons, notifications | `gui.c` and `gui_apps.c` today. Split `gui.c` by feature. |
+| `shell/` | Window manager, taskbar, Start menu, desktop icons, notifications | `shell/gui.c` and `shell/gui.h` (moved in Phase 1 step 1). `gui_apps.c` still top-level. Split `gui.c` by feature. |
+| `session/` | Session supervisor: restarts a crashed shell or desktop worker | `session/supervise.c`, `session/supervise.h` (Phase 1 step 2). |
 | `apps/` | Built-in apps. Each one becomes a MAP program over time. | `media_apps.c`, `gui_apps.c` today. |
 | `programs/` | Standalone programs and `mgapp.h` | Exists. Calculator is here. |
 | `svc/` | Privileged helper and the policy check | Not started. |
-| `session/` | Session manager and autostart | Not started. |
 | `mgap_proto.h`, `extapp.c` | App protocol and desktop host | Exists. |
 
 ## 4. Dependencies and compatibility
@@ -250,9 +257,16 @@ Sizes are relative effort (S, M, L, XL), not dates.
 
 Goal: a split, restartable, non-root session.
 
-1. Move the window manager, taskbar and Start menu into `shell/`. No behaviour change.
-2. Write `session/alxa-session`. It starts the shell, restarts it on crash, and
-   records the restart count.
+1. **Done.** Move the shell into `shell/` (`gui.c`, `gui.h`). Checked by
+   rendering four desktop scenes before and after the move. The frames differ only in
+   the clock digit, which changes with time.
+2. **Done (first part).** Session supervisor in `session/supervise.c`. A worker killed
+   by a signal restarts after one second. Five crashes in a row return to login. A
+   worker that ran for 60 seconds resets the count. Tested on the host with a worker
+   that crashes twice and then exits (passes), and one that always crashes (gives up
+   after five). Not yet tested through a real login on boot, because that needs PID 1.
+   Still open: a separate `alxa-session` program with its own autostart and
+   per-user restart counter.
 3. Write `svc/alxa-svc`, root-only, with a Unix socket and uid checks. First
    operations: network configuration and reboot or power-off. Move the existing
    root-only calls behind it.
@@ -264,6 +278,7 @@ Goal: a split, restartable, non-root session.
 
 **Acceptance:**
 - Killing the shell restarts it within 2 seconds, and the session keeps running.
+  (Host-tested for the supervisor. Boot test pending.)
 - Killing a built-in app does not kill the shell.
 - No process other than `init` and `alxa-svc` runs as root in a normal session.
 - A settings write interrupted with `kill -9` leaves the old file intact.

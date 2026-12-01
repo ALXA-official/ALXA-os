@@ -26,6 +26,7 @@
 #include "shell.h"
 #include "gfx.h"
 #include "gui.h"
+#include "session/supervise.h"
 #include "net.h"
 #include "version.h"
 #include "registry.h"
@@ -162,6 +163,8 @@ static void first_start(void) {
 
 /* ---------- login and sessions ---------- */
 
+static void session_body(void) { shell_session(); }   /* one worker: shell or desktop */
+
 static void run_session(const struct user *u, int graphical) {
     struct user me = *u;                  /* copy: the table may be reloaded */
     if (graphical) set_seat_owner(me.uid, me.gid, 0660);
@@ -190,8 +193,8 @@ static void run_session(const struct user *u, int graphical) {
         umask(022);
         if (chdir(me.home) < 0 && chdir("/") < 0) _exit(1);
         if (!graphical) printf("\nWelcome, %s. Type 'help' for commands.\n\n", me.name);
-        shell_session();
-        _exit(0);
+        /* A crashed shell or desktop is restarted here, without a new login. */
+        _exit(session_supervise(session_body, me.name) < 0 ? 1 : 0);
     }
     int st;
     while (waitpid(pid, &st, 0) < 0 && errno == EINTR) ;
