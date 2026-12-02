@@ -240,7 +240,7 @@ if [ -d ../overlay ]; then
 fi
 # --owner=0:0 makes every file belong to root inside Magnesium OS, not to whoever built it.
 (cd rootfs && find . | cpio -o -H newc --owner=0:0 2>/dev/null | gzip > ../../initramfs.gz)
-if zcat ../../initramfs.gz | cpio -tv 2>/dev/null | awk '{print $3}' | grep -qv '^root$'; then
+if zcat ../initramfs.gz | cpio -tv 2>/dev/null | awk '{print $3}' | grep -qv '^root$'; then
   echo "WARNING: some files in the image are not owned by root; check your cpio version."
 fi
 
