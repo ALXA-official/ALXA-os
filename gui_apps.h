@@ -25,6 +25,7 @@ enum {
     WK_IMGVIEW   = 11,   /* Picture Viewer (media_apps.c) */
     WK_VIDEO     = 12,   /* Video Player (media_apps.c) */
     WK_BROWSER   = 13,   /* Web Browser (media_apps.c) */
+    WK_TEXTEDIT  = 14,   /* Text Editor (texteditor.c) */
     WK_EXT0      = 20    /* standalone apps: WK_EXT0 .. WK_EXT0+7 (extapp.c) */
 };
 
@@ -44,6 +45,9 @@ void ui_toast(const char *fmt, ...);
 void ui_open_app(int kind, const char *arg);
 void ui_run_terminal_cmd(const char *cmd);
 void ui_reload_manual_cfg(void);
+void ui_start_close(void);                          /* close the Start menu */
+void ui_system_action(int id);                      /* Start menu system row (startmenu.c) */
+void ui_glass(int *alpha, int *blur, int *sheen);   /* current glass settings */
 
 /* Action IDs reserved for gui_apps.c (start at 200 to avoid colliding with gui.c) */
 enum {
