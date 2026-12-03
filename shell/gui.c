@@ -833,8 +833,9 @@ static uint32_t shade_rgb(uint32_t c, int num, int den) {
 }
 
 static void draw_button(int x, int y, int w, int h, const char *label, uint32_t fg, uint32_t bg, int act, int a, int b) {
-    /* Glossy glass button: vertical gradient, a white sheen across the top,
-     * a dark rim, and pill ends. Hover tints the glass with the accent. */
+    /* Glossy glass button: square-ish with a small corner radius, a vertical
+     * gradient, a white sheen across the top and a dark rim. Hover tints the
+     * glass with the accent. */
     const struct pal *p = &cf.p;
     int hov = hover_in(x, y, w, h);
     uint32_t base = bg, fg2 = fg;
@@ -847,8 +848,9 @@ static void draw_button(int x, int y, int w, int h, const char *label, uint32_t 
             fg2 = lum > 140 ? 0x101418 : 0xFFFFFF;
         }
     }
-    int rad = h / 2;
+    int rad = cf.radius > 4 ? 4 : cf.radius;
     if (rad > w / 2) rad = w / 2;
+    if (rad > h / 2) rad = h / 2;
     uint32_t top = shade_rgb(base, 140, 100);
     uint32_t bot = shade_rgb(base, 58, 100);
     if (hov) { top = shade_rgb(top, 112, 100); bot = shade_rgb(bot, 112, 100); }
