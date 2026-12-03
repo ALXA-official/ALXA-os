@@ -203,10 +203,37 @@ static void insert_text(const char *s, int len) {
 static int doc_load(const char *path) {
     FILE *f = fopen(path, "rb");
     if (!f) return -1;
-    char *buf = malloc(MAX_FILE);
-    if (!buf) { fclose(f); return -1; }
-    size_t n = fread(buf, 1, MAX_FILE, f);
-    fclose(f);
+
+    /* Read one byte past the limit so oversized files are rejected, not
+     * silently truncated. Do not touch the current document until the read
+     * has completed successfully. */
+    char *buf = malloc((size_t)MAX_FILE + 1);
+    if (!buf) {
+        int e = errno ? errno : ENOMEM;
+        fclose(f);
+        errno = e;
+        return -1;
+    }
+
+    errno = 0;
+    size_t n = fread(buf, 1, (size_t)MAX_FILE + 1, f);
+    int read_error = ferror(f);
+    int e = errno;
+    if (fclose(f) != 0 && !read_error) {
+        read_error = 1;
+        e = errno;
+    }
+    if (read_error) {
+        free(buf);
+        errno = e ? e : EIO;
+        return -1;
+    }
+    if (n > MAX_FILE) {
+        free(buf);
+        errno = EFBIG;
+        return -1;
+    }
+
     doc_reset();
     insert_text(buf, (int)n);
     free(buf);
@@ -282,10 +309,16 @@ static void prompt_commit(void) {
             warned = 0;
             snprintf(msg, sizeof msg, "Opened %s", base_name(file));
         } else {
-            /* A missing file opens as a new document with that name. */
-            doc_reset();
-            snprintf(file, sizeof file, "%s", pbuf);
-            snprintf(msg, sizeof msg, "New file %s", base_name(file));
+            int e = errno;
+            if (e == ENOENT) {
+                /* A missing file opens as a new document with that name. */
+                doc_reset();
+                snprintf(file, sizeof file, "%s", pbuf);
+                snprintf(msg, sizeof msg, "New file %s", base_name(file));
+            } else {
+                /* Keep the current document on permission, I/O or size errors. */
+                snprintf(msg, sizeof msg, "Open failed: %s", strerror(e));
+            }
         }
     } else if (prompt_mode == 2) {
         snprintf(file, sizeof file, "%s", pbuf);
@@ -320,9 +353,15 @@ void texted_open(const char *path) {
         snprintf(file, sizeof file, "%s", path);
         snprintf(msg, sizeof msg, "Opened %s", base_name(path));
     } else {
-        doc_reset();
-        snprintf(file, sizeof file, "%s", path);
-        snprintf(msg, sizeof msg, "New file %s", base_name(path));
+        int e = errno;
+        if (e == ENOENT) {
+            doc_reset();
+            snprintf(file, sizeof file, "%s", path);
+            snprintf(msg, sizeof msg, "New file %s", base_name(path));
+        } else {
+            /* Failed opens must not discard the buffer or change its filename. */
+            snprintf(msg, sizeof msg, "Open failed: %s", strerror(e));
+        }
     }
     follow = 1;
 }

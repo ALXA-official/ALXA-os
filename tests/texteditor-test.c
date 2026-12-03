@@ -100,6 +100,28 @@ int main(void) {
     texted_open("/tmp/texteditor-test/a.txt");
     CHECK(nln == 2 && strcmp(ln[0].s, "x") == 0 && strcmp(ln[1].s, "") == 0);
 
+    /* Oversized and unreadable files must not replace the current document. */
+    doc_reset();
+    type("keep this document");
+    const char *large_path = "/tmp/texteditor-test/too-large.txt";
+    FILE *large = fopen(large_path, "wb");
+    CHECK(large != NULL);
+    if (large) {
+        for (size_t i = 0; i <= MAX_FILE; i++) fputc('x', large);
+        CHECK(fclose(large) == 0);
+        errno = 0;
+        texted_open(large_path);
+        CHECK(errno == EFBIG || strstr(msg, "File too large") != NULL);
+        CHECK(nln == 1 && strcmp(ln[0].s, "keep this document") == 0);
+        CHECK(strncmp(msg, "Open failed:", 12) == 0);
+        unlink(large_path);
+    }
+
+    /* Opening a directory fails with an I/O error and preserves the buffer. */
+    texted_open("/tmp/texteditor-test");
+    CHECK(nln == 1 && strcmp(ln[0].s, "keep this document") == 0);
+    CHECK(strncmp(msg, "Open failed:", 12) == 0);
+
     printf(fails ? "texteditor: %d failure(s)\n" : "texteditor: all checks passed\n", fails);
     return fails ? 1 : 0;
 }

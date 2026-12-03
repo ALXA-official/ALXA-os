@@ -19,6 +19,11 @@ jobs:
           sudo apt-get install -y build-essential flex bison bc libelf-dev \
             libssl-dev libcrypt-dev cpio curl xz-utils e2fsprogs qemu-system-x86
 
+      - name: Text Editor host unit tests
+        run: |
+          gcc -std=gnu11 -Wall -I. -Ishell tests/texteditor-test.c -o /tmp/texteditor-test
+          /tmp/texteditor-test
+
       - name: Build kernel + initramfs + disk
         run: |
           chmod +x build.sh run-qemu.sh run-web.sh tests/vm-test.sh
