@@ -102,6 +102,11 @@ void gfx_box(int x, int y, int w, int h, uint32_t rgb, int thick);
 void gfx_rrect(int x, int y, int w, int h, int r, uint32_t rgb);
 void gfx_rrect_alpha(int x, int y, int w, int h, int r, uint32_t rgb, int alpha);
 void gfx_rrect_outline(int x, int y, int w, int h, int r, uint32_t rgb);
+/* Vertical gradient clipped to a rounded rectangle (anti-aliased corners). */
+void gfx_rrect_gradient_v(int x, int y, int w, int h, int r, uint32_t top_rgb, uint32_t bot_rgb);
+/* Translucent sheen over the top sheen_h rows of a rounded rectangle; the
+ * bottom edge of the sheen is straight, the top corners follow the arc. */
+void gfx_rrect_sheen(int x, int y, int w, int h, int r, int sheen_h, uint32_t rgb, int alpha);
 void gfx_blur_rect(int x, int y, int w, int h, int radius);
 void gfx_glass_panel(int x, int y, int w, int h, int r, uint32_t tint_rgb,
                      int alpha, int blur_r, uint32_t rim_rgb, int sheen);

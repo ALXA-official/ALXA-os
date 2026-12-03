@@ -282,6 +282,7 @@ static void launch_app(const char *id) {
 static void draw_app_tile(const struct ui_theme *t, struct sm_cell *c, int hov, int dim) {
     int a = dim ? 60 : (hov ? 200 : 150);
     gfx_rrect_alpha(c->x, c->y, c->w, c->h, 14, hov ? t->sel : t->win, a);
+    gfx_rrect_sheen(c->x + 1, c->y + 1, c->w - 2, c->h - 2, 13, c->h * 45 / 100, 0xFFFFFF, hov ? 42 : 24);
     gfx_rrect_outline(c->x, c->y, c->w, c->h, 14, hov ? t->acc : t->border);
     const struct sm_app *ap = cat_find(c->id);
     int ix = c->x + (c->w - 64) / 2, iy = c->y + 12;
@@ -298,6 +299,7 @@ static void draw_app_tile(const struct ui_theme *t, struct sm_cell *c, int hov, 
 static void draw_folder_tile(const struct ui_theme *t, struct sm_cell *c, int hov, int dim) {
     int a = dim ? 60 : (hov ? 200 : 150);
     gfx_rrect_alpha(c->x, c->y, c->w, c->h, 14, hov ? t->sel : t->win, a);
+    gfx_rrect_sheen(c->x + 1, c->y + 1, c->w - 2, c->h - 2, 13, c->h * 45 / 100, 0xFFFFFF, hov ? 42 : 24);
     gfx_rrect_outline(c->x, c->y, c->w, c->h, 14, hov ? t->acc : t->border);
     int ix = c->x + (c->w - 64) / 2, iy = c->y + 12;
     gfx_rrect_alpha(ix, iy, 64, 64, 12, t->acc, 70);

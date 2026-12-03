@@ -1540,6 +1540,73 @@ void gfx_rrect(int x, int y, int w, int h, int r, uint32_t rgb) {
     gfx_rrect_alpha(x, y, w, h, r, rgb, 255);
 }
 
+void gfx_rrect_gradient_v(int x, int y, int w, int h, int r, uint32_t top_rgb, uint32_t bot_rgb) {
+    if (w <= 0 || h <= 0) return;
+    if (r <= 0) { gfx_gradient_v(x, y, w, h, top_rgb, bot_rgb); return; }
+    if (r * 2 > w) r = w / 2;
+    if (r * 2 > h) r = h / 2;
+    int r0 = (top_rgb >> 16) & 255, g0 = (top_rgb >> 8) & 255, b0 = top_rgb & 255;
+    int r1 = (bot_rgb >> 16) & 255, g1 = (bot_rgb >> 8) & 255, b1 = bot_rgb & 255;
+    int denom = h > 1 ? h - 1 : 1;
+    /* Straight middle band: full-width gradient rows. */
+    for (int j = r; j < h - r; j++) {
+        uint32_t c = ((uint32_t)(r0 + (r1 - r0) * j / denom) << 16) |
+                     ((uint32_t)(g0 + (g1 - g0) * j / denom) << 8) |
+                     (uint32_t)(b0 + (b1 - b0) * j / denom);
+        gfx_rect(x, y + j, w, 1, c);
+    }
+    /* Corner rows (top and bottom): anti-aliased edges, solid middle. */
+    for (int ly = 0; ly < r; ly++) {
+        for (int half = 0; half < 2; half++) {
+            int row = half ? h - 1 - ly : ly;
+            uint32_t c = ((uint32_t)(r0 + (r1 - r0) * row / denom) << 16) |
+                         ((uint32_t)(g0 + (g1 - g0) * row / denom) << 8) |
+                         (uint32_t)(b0 + (b1 - b0) * row / denom);
+            int full_x = r;
+            for (int lx = 0; lx < r; lx++) {
+                int cov = rrect_corner_cov(r, lx, ly);
+                if (cov >= 255) { full_x = lx; break; }
+                if (cov > 0) {
+                    put_alpha(x + lx, y + row, c, cov);
+                    put_alpha(x + w - 1 - lx, y + row, c, cov);
+                }
+            }
+            if (w - 2 * full_x > 0)
+                gfx_rect(x + full_x, y + row, w - 2 * full_x, 1, c);
+        }
+    }
+    mark_dirty(x, y, x + w, y + h);
+}
+
+void gfx_rrect_sheen(int x, int y, int w, int h, int r, int sheen_h, uint32_t rgb, int alpha) {
+    if (w <= 0 || h <= 0 || alpha <= 0) return;
+    if (sheen_h > h) sheen_h = h;
+    if (sheen_h <= 0) return;
+    if (r <= 0) { gfx_rect_alpha(x, y, w, sheen_h, rgb, alpha); return; }
+    if (r * 2 > w) r = w / 2;
+    if (r * 2 > h) r = h / 2;
+    /* Rows below the corner arc: full width. */
+    int mid = sheen_h < r ? sheen_h : r;
+    for (int j = mid; j < sheen_h; j++)
+        gfx_rect_alpha(x, y + j, w, 1, rgb, alpha);
+    /* Corner rows: anti-aliased edges, solid middle. */
+    for (int ly = 0; ly < r && ly < sheen_h; ly++) {
+        int full_x = r;
+        for (int lx = 0; lx < r; lx++) {
+            int cov = rrect_corner_cov(r, lx, ly);
+            if (cov >= 255) { full_x = lx; break; }
+            if (cov > 0) {
+                int a = (cov * alpha) / 255;
+                put_alpha(x + lx, y + ly, rgb, a);
+                put_alpha(x + w - 1 - lx, y + ly, rgb, a);
+            }
+        }
+        if (w - 2 * full_x > 0)
+            gfx_rect_alpha(x + full_x, y + ly, w - 2 * full_x, 1, rgb, alpha);
+    }
+    mark_dirty(x, y, x + w, y + sheen_h);
+}
+
 void gfx_rrect_outline(int x, int y, int w, int h, int r, uint32_t rgb) {
     if (w <= 2 || h <= 2) return;
     if (r <= 0) { gfx_box(x, y, w, h, rgb, 1); return; }

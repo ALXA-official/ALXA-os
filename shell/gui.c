@@ -800,37 +800,70 @@ enum {
     P_SET_TEXT, P_SET_TIME, P_REG_EDIT, P_REG_NEWNAME, P_REG_NEWVAL,
     P_C_REBOOT, P_C_HALT, P_C_LOGOUT, P_C_RESET, P_C_DELKEY, P_C_DELVAL
 };
-struct dlg { int type, purpose, len, cur; char title[48], msg[260], buf[256]; };
+struct dlg { int type, purpose, len, cur; char icon[32], title[48], msg[260], buf[256]; };
 static struct dlg dlg;
 static char pend_key[160];
 static int pend_hive;
 
-static void dlg_open(int type, int purpose, const char *title, const char *msg, const char *initial) {
+static void dlg_open(int type, int purpose, const char *icon, const char *title, const char *msg, const char *initial) {
     memset(&dlg, 0, sizeof dlg);
     dlg.type = type; dlg.purpose = purpose;
+    snprintf(dlg.icon, sizeof dlg.icon, "%s", icon ? icon : "app");
     snprintf(dlg.title, sizeof dlg.title, "%s", title);
     snprintf(dlg.msg, sizeof dlg.msg, "%s", msg);
     if (initial) snprintf(dlg.buf, sizeof dlg.buf, "%s", initial);
     dlg.len = dlg.cur = (int)strlen(dlg.buf);
 }
 
+/* Scale an RGB colour's channels by num/den (clamped to 255). */
+/* Mix two RGB colours: pct/100 of b over a. */
+static uint32_t mix_rgb(uint32_t a, uint32_t b, int pct) {
+    int ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255;
+    int br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
+    return ((uint32_t)(ar + (br - ar) * pct / 100) << 16) |
+           ((uint32_t)(ag + (bg - ag) * pct / 100) << 8) |
+           (uint32_t)(ab + (bb - ab) * pct / 100);
+}
+
+static uint32_t shade_rgb(uint32_t c, int num, int den) {
+    int r = ((c >> 16) & 255) * num / den; if (r > 255) r = 255;
+    int g = ((c >> 8) & 255) * num / den;  if (g > 255) g = 255;
+    int b = (c & 255) * num / den;         if (b > 255) b = 255;
+    return ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
+}
+
 static void draw_button(int x, int y, int w, int h, const char *label, uint32_t fg, uint32_t bg, int act, int a, int b) {
-    /* Flat chrome: solid fill with a hairline border; hover fills with the accent. */
+    /* Glossy glass button: vertical gradient, a white sheen across the top,
+     * a dark rim, and pill ends. Hover tints the glass with the accent. */
     const struct pal *p = &cf.p;
     int hov = hover_in(x, y, w, h);
-    uint32_t fillc = bg, fg2 = fg;
-    if (hov && bg != p->bad) { fillc = cf.acc; fg2 = cf.accfg; }
-    else if (hov) {
-        int r = ((bg >> 16) & 255) + 24; if (r > 255) r = 255;
-        int g = ((bg >> 8) & 255) + 24;  if (g > 255) g = 255;
-        int bl = (bg & 255) + 24;        if (bl > 255) bl = 255;
-        fillc = ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)bl;
+    uint32_t base = bg, fg2 = fg;
+    if (hov) {
+        if (bg == cf.acc) { base = cf.acc; fg2 = cf.accfg; }
+        else if (bg != p->bad) {
+            /* Tint the glass toward the accent, keeping it glassy. */
+            base = mix_rgb(bg, cf.acc, 45);
+            int lum = (((base >> 16) & 255) * 3 + ((base >> 8) & 255) * 6 + (base & 255)) / 10;
+            fg2 = lum > 140 ? 0x101418 : 0xFFFFFF;
+        }
     }
-    int rad = cf.radius > 4 ? 4 : cf.radius;
-    gfx_rrect(x, y, w, h, rad, fillc);
-    gfx_rrect_outline(x, y, w, h, rad, hov ? fillc : p->border);
+    int rad = h / 2;
+    if (rad > w / 2) rad = w / 2;
+    uint32_t top = shade_rgb(base, 140, 100);
+    uint32_t bot = shade_rgb(base, 58, 100);
+    if (hov) { top = shade_rgb(top, 112, 100); bot = shade_rgb(bot, 112, 100); }
+    gfx_rrect_gradient_v(x, y, w, h, rad, top, bot);
+    int sheen_h = h * 55 / 100;
+    gfx_rrect_sheen(x + 1, y + 1, w - 2, h - 2, rad > 1 ? rad - 1 : 0, sheen_h, 0xFFFFFF, hov ? 115 : 90);
+    if (sheen_h + 3 < h - 2 && w > 2 * rad)
+        gfx_rect_alpha(x + rad, y + 1 + sheen_h, w - 2 * rad, 3, 0xFFFFFF, 30);
+    gfx_rrect_outline(x, y, w, h, rad, p->border);
     int tw = gfx_text_width(label, 1);
-    gfx_text(x + (w - tw) / 2, y + (h - 16) / 2, label, fg2, 1, 1, w - 8);
+    int tx = x + (w - tw) / 2, ty = y + (h - 16) / 2;
+    /* Embossed label: a 1px shadow in the opposite tone. */
+    int lum = (((fg2 >> 16) & 255) * 3 + ((fg2 >> 8) & 255) * 6 + (fg2 & 255)) / 10;
+    gfx_text(tx + 1, ty + 1, label, lum > 128 ? 0x000000 : 0xFFFFFF, 1, 1, w - 8);
+    gfx_text(tx, ty, label, fg2, 1, 1, w - 8);
     if (act) hot_add(x, y, w, h, act, a, b);
 }
 
@@ -843,18 +876,22 @@ static void draw_dialog(void) {
     hot_add(0, 0, W, H, A_NONE, 0, 0);
 
     int w = W - 40 < 480 ? W - 40 : 480;
-    int h = dlg.type == D_INPUT ? 188 : 148;
+    int h = dlg.type == D_INPUT ? 204 : 164;
     int x = (W - w) / 2, y = (H - h) / 2;
     cur_wid = 0;
 
     gfx_shadow(x, y, w, h, cf.radius);
     gfx_glass_panel(x, y, w, h, cf.radius, p->win, cf.glass_alpha, cf.blur_r, cf.acc, cf.sheen);
-    gfx_rrect_alpha(x + 1, y + 1, w - 2, 34, cf.radius, cf.acc, 215);
-    gfx_text(x + 16, y + 9, dlg.title, cf.accfg, 1, 1, w - 32);
-    gfx_text(x + 16, y + 50, dlg.msg, p->winfg, 0, 1, w - 32);
+
+    /* Header: icon tile + title, then a hairline divider. */
+    icon_draw(dlg.icon, x + 16, y + 16, 48);
+    int tscale = gfx_text_width(dlg.title, 2) < w - 96 ? 2 : 1;
+    gfx_text(x + 76, y + 16 + (48 - 16 * tscale) / 2, dlg.title, p->winfg, 1, tscale, w - 92);
+    gfx_rect_alpha(x + 16, y + 76, w - 32, 1, 0xFFFFFF, 42);
+    gfx_text(x + 16, y + 88, dlg.msg, p->winfg, 0, 1, w - 32);
 
     if (dlg.type == D_INPUT) {
-        int ix = x + 16, iy = y + 80, iw = w - 32, ih = 32;
+        int ix = x + 16, iy = y + 112, iw = w - 32, ih = 32;
         gfx_rrect(ix, iy, iw, ih, 6, p->input_bg);
         gfx_rrect_outline(ix, iy, iw, ih, 6, cf.acc);
         int maxchars = (iw - 20) / 8;
@@ -868,10 +905,10 @@ static void draw_dialog(void) {
     const char *okl = dlg.type == D_CONFIRM ? "Yes" : "OK";
     if (dlg.type != D_INFO) {
         const char *cl = dlg.type == D_CONFIRM ? "No" : "Cancel";
-        draw_button(x + w - 102, by, 86, 28, cl, p->winfg, p->titleoff, A_DLG_CANCEL, 0, 0);
-        draw_button(x + w - 198, by, 86, 28, okl, cf.accfg, cf.acc, A_DLG_OK, 0, 0);
+        draw_button(x + w - 102, by, 86, 28, cl, 0x1A1D22, 0xC9CDD3, A_DLG_CANCEL, 0, 0);
+        draw_button(x + w - 198, by, 86, 28, okl, 0x1A1D22, 0xC9CDD3, A_DLG_OK, 0, 0);
     } else {
-        draw_button(x + w - 102, by, 86, 28, okl, cf.accfg, cf.acc, A_DLG_OK, 0, 0);
+        draw_button(x + w - 102, by, 86, 28, okl, 0x1A1D22, 0xC9CDD3, A_DLG_OK, 0, 0);
     }
 }
 
@@ -1258,20 +1295,20 @@ static void row_activate(int ci, int ri, int dir) {
         row_value(&r, val, sizeof val);
         pend_hive = hv;
         snprintf(pend_key, sizeof pend_key, "%s", r.key);
-        dlg_open(D_INPUT, P_SET_TEXT, r.label, r.sub ? r.sub : "", val);
+        dlg_open(D_INPUT, P_SET_TEXT, "settings", r.label, r.sub ? r.sub : "", val);
         break;
     case R_APP: set_pinned(lab, !is_pinned(lab)); break;
     case R_BUTTON:
         switch (r.id) {
-        case B_REBOOT: dlg_open(D_CONFIRM, P_C_REBOOT, "Restart", "Restart the computer now?", NULL); break;
-        case B_HALT: dlg_open(D_CONFIRM, P_C_HALT, "Shut down", "Power the computer off now?", NULL); break;
-        case B_LOGOUT: dlg_open(D_CONFIRM, P_C_LOGOUT, "Log out", "End this session?", NULL); break;
-        case B_RESET: dlg_open(D_CONFIRM, P_C_RESET, "Reset settings", "Reset all your settings to the defaults?", NULL); break;
+        case B_REBOOT: dlg_open(D_CONFIRM, P_C_REBOOT, "restart", "Restart", "Restart the computer now?", NULL); break;
+        case B_HALT: dlg_open(D_CONFIRM, P_C_HALT, "power", "Shut down", "Power the computer off now?", NULL); break;
+        case B_LOGOUT: dlg_open(D_CONFIRM, P_C_LOGOUT, "logout", "Log out", "End this session?", NULL); break;
+        case B_RESET: dlg_open(D_CONFIRM, P_C_RESET, "settings", "Reset settings", "Reset all your settings to the defaults?", NULL); break;
         case B_SETTIME: {
             char t[40];
             time_t now = time(NULL); struct tm tm; gmtime_r(&now, &tm);
             strftime(t, sizeof t, "%Y-%m-%d %H:%M", &tm);
-            dlg_open(D_INPUT, P_SET_TIME, "Set date and time", "Enter UTC time as YYYY-MM-DD HH:MM", t);
+            dlg_open(D_INPUT, P_SET_TIME, "settings", "Set date and time", "Enter UTC time as YYYY-MM-DD HH:MM", t);
             break;
         }
         case B_PASSWD: toast("Password changes are made at the console: run passwd there"); break;
@@ -1695,7 +1732,7 @@ static void reg_new_value(void) {
     const struct tnode *t = &tn[rg.tsel];
     pend_hive = t->hive;
     snprintf(pend_key, sizeof pend_key, "%s", t->path);
-    dlg_open(D_INPUT, P_REG_NEWNAME, "New value", "Name of the new value (letters, digits, / for sub-keys):", "");
+    dlg_open(D_INPUT, P_REG_NEWNAME, "registry", "New value", "Name of the new value (letters, digits, / for sub-keys):", "");
 }
 static void reg_edit_value(void) {
     build_values();
@@ -1707,7 +1744,7 @@ static void reg_edit_value(void) {
     reg_full_key(t, reg_val_name(t, rg.vsel), pend_key, sizeof pend_key);
     char msg[260];
     snprintf(msg, sizeof msg, "New value for %s:", pend_key);
-    dlg_open(D_INPUT, P_REG_EDIT, "Edit value", msg, v);
+    dlg_open(D_INPUT, P_REG_EDIT, "registry", "Edit value", msg, v);
 }
 static void reg_delete_value(void) {
     build_values();
@@ -1717,7 +1754,7 @@ static void reg_delete_value(void) {
     reg_full_key(t, reg_val_name(t, rg.vsel), pend_key, sizeof pend_key);
     char msg[260];
     snprintf(msg, sizeof msg, "Delete the value %s?", pend_key);
-    dlg_open(D_CONFIRM, P_C_DELVAL, "Delete value", msg, NULL);
+    dlg_open(D_CONFIRM, P_C_DELVAL, "registry", "Delete value", msg, NULL);
 }
 static void reg_delete_key(void) {
     if (rg.tsel >= ntn || !tn[rg.tsel].path[0]) { toast("Select a key below System or User to delete it"); return; }
@@ -1725,7 +1762,7 @@ static void reg_delete_key(void) {
     snprintf(pend_key, sizeof pend_key, "%s", tn[rg.tsel].path);
     char msg[260];
     snprintf(msg, sizeof msg, "Delete the key %s and everything in it?", pend_key);
-    dlg_open(D_CONFIRM, P_C_DELKEY, "Delete key", msg, NULL);
+    dlg_open(D_CONFIRM, P_C_DELKEY, "registry", "Delete key", msg, NULL);
 }
 static void reg_expand_all(int on) {
     nexp = 0;
@@ -1967,6 +2004,7 @@ static void draw_window(struct win *w, int active) {
     uint32_t tbg = active ? cf.acc : p->titleoff;
     int talpha = cf.glass_mode == 3 ? 255 : (active ? 168 : 120);
     gfx_rrect_alpha(w->x + 1, w->y + 1, w->w - 2, TITLE_H, rad, tbg, talpha);
+    gfx_rrect_sheen(w->x + 2, w->y + 2, w->w - 4, TITLE_H - 2, rad > 1 ? rad - 1 : 0, TITLE_H * 55 / 100, 0xFFFFFF, 42);
     uint32_t tfg = active ? cf.accfg : p->titlefgoff;
 
     /* Periodic symbol pill on left of header */
@@ -1984,16 +2022,19 @@ static void draw_window(struct win *w, int active) {
 
     int hmin = hover_in(bx_min, by, 25, 22);
     gfx_rrect_alpha(bx_min, by, 25, 22, 6, hmin ? p->sel : 0x0F172A, active ? 175 : 140);
+    gfx_rrect_sheen(bx_min + 1, by + 1, 23, 20, 5, 11, 0xFFFFFF, 55);
     gfx_text(bx_min + 8, by + 3, "\xe2\x80\x94", active ? 0xFFFFFF : p->winfg, 1, 1, 16);
     hot_add(bx_min, by, 25, 22, A_WIN_MIN, w->id, 0);
 
     int hmax = hover_in(bx_max, by, 25, 22);
     gfx_rrect_alpha(bx_max, by, 25, 22, 6, hmax ? p->sel : 0x0F172A, active ? 175 : 140);
+    gfx_rrect_sheen(bx_max + 1, by + 1, 23, 20, 5, 11, 0xFFFFFF, 55);
     gfx_box(bx_max + 8, by + 6, 9, 9, active ? 0xFFFFFF : p->winfg, 1);
     hot_add(bx_max, by, 25, 22, A_WIN_MAX, w->id, 0);
 
     int hcls = hover_in(bx_close, by, 25, 22);
     gfx_rrect(bx_close, by, 25, 22, 6, hcls ? 0xFF5555 : p->bad);
+    gfx_rrect_sheen(bx_close + 1, by + 1, 23, 20, 5, 11, 0xFFFFFF, 55);
     gfx_text(bx_close + 9, by + 3, "\xc3\x97", 0xFFFFFF, 1, 1, 16);
     hot_add(bx_close, by, 25, 22, A_WIN_CLOSE, w->id, 0);
 
@@ -2113,9 +2154,9 @@ void ui_system_action(int id) {
     switch (id) {
     case 0: quit_code = GUI_TO_SHELL; break;
     case 1: show_desktop(); break;
-    case 2: dlg_open(D_CONFIRM, P_C_LOGOUT, "Log out", "End this session?", NULL); break;
-    case 3: dlg_open(D_CONFIRM, P_C_REBOOT, "Restart", "Restart the computer now?", NULL); break;
-    case 4: dlg_open(D_CONFIRM, P_C_HALT, "Shut down", "Power the computer off now?", NULL); break;
+    case 2: dlg_open(D_CONFIRM, P_C_LOGOUT, "logout", "Log out", "End this session?", NULL); break;
+    case 3: dlg_open(D_CONFIRM, P_C_REBOOT, "restart", "Restart", "Restart the computer now?", NULL); break;
+    case 4: dlg_open(D_CONFIRM, P_C_HALT, "power", "Shut down", "Power the computer off now?", NULL); break;
     }
 }
 
@@ -2842,7 +2883,7 @@ static void dialog_ok(void) {
         snprintf(full, sizeof full, "%.90s%s%.64s", pend_key, pend_key[0] ? "/" : "", d.buf);
         snprintf(pend_key, sizeof pend_key, "%s", full);
         snprintf(msg, sizeof msg, "Value for %s:", pend_key);
-        dlg_open(D_INPUT, P_REG_NEWVAL, "New value", msg, "");
+        dlg_open(D_INPUT, P_REG_NEWVAL, "registry", "New value", msg, "");
         break;
     }
     case P_REG_NEWVAL:
