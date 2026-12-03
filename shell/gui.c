@@ -2443,9 +2443,7 @@ static void draw_wallpaper(void) {
         gfx_gradient_v(0, 0, W, H, cf.p.desk_top, cf.p.desk_bot);
         return;
     }
-    for (int y = 0; y < H; y++) {
-        for (int x = 0; x < W; x++) gfx_put(x, y, wp_cache[y * W + x]);
-    }
+    gfx_blit(0, 0, W, H, wp_cache, W);   /* one row copy per line, one dirty mark */
 }
 
 /* ================= Desktop Shortcut Icons & Right-Click Context Menu ================= */
@@ -3304,6 +3302,19 @@ int gui_run(void) {
         on_mouse(&dm);
         dm.kind = GM_RELEASE; dm.buttons_down = 0;
         on_mouse(&dm);
+    }
+    /* MG_TEST_BENCH=N: time N desktop renders (CPU only, no frame pacing), print the
+     * average, and leave the GUI. Diagnostics only. */
+    const char *bench = getenv("MG_TEST_BENCH");
+    if (bench && atoi(bench) > 0) {
+        struct timespec b0, b1;
+        int n = atoi(bench);
+        clock_gettime(CLOCK_MONOTONIC, &b0);
+        for (int i = 0; i < n; i++) render_desktop();
+        clock_gettime(CLOCK_MONOTONIC, &b1);
+        double ms = ((b1.tv_sec - b0.tv_sec) * 1e3 + (b1.tv_nsec - b0.tv_nsec) / 1e6) / n;
+        fprintf(stderr, "bench: %.2f ms per frame over %d frames\n", ms, n);
+        quit_code = GUI_TO_SHELL;
     }
     int need_draw = 1, video_playing = 0;
     time_t last_sec = 0, last_hotplug = time(NULL);

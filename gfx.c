@@ -1561,9 +1561,83 @@ void gfx_rrect_outline(int x, int y, int w, int h, int r, uint32_t rgb) {
 }
 
 /* Fast O(1)-per-pixel 2-pass separable running-sum box blur for VaporGlass */
+/* Blur scratch. The vertical pass keeps saved source rows in a ring so each row is read once. */
+#define BLUR_MAXW 4096
+#define BLUR_MAXR 16
+static uint32_t blur_line[BLUR_MAXW];
+static uint32_t blur_ring[2 * BLUR_MAXR + 2][BLUR_MAXW];
+static uint32_t blur_sr[BLUR_MAXW], blur_sg[BLUR_MAXW], blur_sb[BLUR_MAXW];
+static uint32_t *blur_small;      /* quarter-resolution copy for large panels */
+static size_t blur_small_cap;
+static int *blur_map;              /* bilinear upscale tables: x0, x1 (bw each), y0, y1 (bh each) */
+static uint8_t *blur_frac;         /* x frac (bw), y frac (bh) */
+static size_t blur_map_cap;
+
+/* Separable box blur of a bw x bh region at base (row stride `stride`), radius R, clamped edges. */
+static void blur_region(uint32_t *base, int stride, int bw, int bh, int R) {
+    const uint32_t div = (uint32_t)(2 * R + 1);
+    const uint32_t rcp = (65536u + div / 2) / div;   /* sum * rcp >> 16 == sum / div */
+    const int M = 2 * R + 2;
+
+    for (int pass = 0; pass < 2; pass++) {
+        /* Horizontal running sums, one row at a time. */
+        for (int yy = 0; yy < bh; yy++) {
+            uint32_t *row = base + (size_t)yy * stride;
+            memcpy(blur_line, row, (size_t)bw * sizeof(uint32_t));
+            uint32_t sr = 0, sg = 0, sb = 0;
+            for (int k = -R; k <= R; k++) {
+                uint32_t c = blur_line[k < 0 ? 0 : (k >= bw ? bw - 1 : k)];
+                sr += (c >> 16) & 255u; sg += (c >> 8) & 255u; sb += c & 255u;
+            }
+            for (int i = 0; i < bw; i++) {
+                row[i] = (((sr * rcp) >> 16) << 16) | (((sg * rcp) >> 16) << 8) | ((sb * rcp) >> 16);
+                int out_i = i - R; if (out_i < 0) out_i = 0;
+                int in_i  = i + R + 1; if (in_i >= bw) in_i = bw - 1;
+                uint32_t co = blur_line[out_i], ci = blur_line[in_i];
+                sr += ((ci >> 16) & 255u) - ((co >> 16) & 255u);
+                sg += ((ci >> 8) & 255u)  - ((co >> 8) & 255u);
+                sb += (ci & 255u)         - (co & 255u);
+            }
+        }
+
+        /* Vertical running sums. Each output row overwrites its input row, so the original is
+         * kept in the ring until it leaves the window. */
+        memset(blur_sr, 0, sizeof(uint32_t) * (size_t)bw);
+        memset(blur_sg, 0, sizeof(uint32_t) * (size_t)bw);
+        memset(blur_sb, 0, sizeof(uint32_t) * (size_t)bw);
+        for (int k = -R; k <= R; k++) {
+            int idx = k < 0 ? 0 : (k >= bh ? bh - 1 : k);
+            const uint32_t *src = base + (size_t)idx * stride;
+            for (int i = 0; i < bw; i++) {
+                uint32_t c = src[i];
+                blur_sr[i] += (c >> 16) & 255u; blur_sg[i] += (c >> 8) & 255u; blur_sb[i] += c & 255u;
+            }
+        }
+        for (int j = 0; j < bh; j++) {
+            uint32_t *out = base + (size_t)j * stride;
+            memcpy(blur_ring[j % M], out, (size_t)bw * sizeof(uint32_t));
+            for (int i = 0; i < bw; i++)
+                out[i] = (((blur_sr[i] * rcp) >> 16) << 16) | (((blur_sg[i] * rcp) >> 16) << 8) | ((blur_sb[i] * rcp) >> 16);
+            if (j + 1 >= bh) break;
+            int out_j = j - R; if (out_j < 0) out_j = 0;
+            const uint32_t *co_row = blur_ring[out_j % M];
+            int in_j = j + R + 1; if (in_j >= bh) in_j = bh - 1;
+            const uint32_t *ci_row = base + (size_t)in_j * stride;   /* in_j > j: not yet overwritten */
+            for (int i = 0; i < bw; i++) {
+                uint32_t co = co_row[i], ci = ci_row[i];
+                blur_sr[i] += ((ci >> 16) & 255u) - ((co >> 16) & 255u);
+                blur_sg[i] += ((ci >> 8) & 255u)  - ((co >> 8) & 255u);
+                blur_sb[i] += (ci & 255u)         - (co & 255u);
+            }
+        }
+    }
+}
+
+#define BLUR_SMALL_AREA 160000   /* panels larger than ~400x400 use the quarter-resolution path */
+
 void gfx_blur_rect(int x, int y, int w, int h, int radius) {
     if (radius <= 0 || w <= 2 || h <= 2) return;
-    if (radius > 16) radius = 16;
+    if (radius > BLUR_MAXR) radius = BLUR_MAXR;
     int x0 = x < G.clx0 ? G.clx0 : x;
     int y0 = y < G.cly0 ? G.cly0 : y;
     int x1 = x + w > G.clx1 ? G.clx1 : x + w;
@@ -1573,51 +1647,81 @@ void gfx_blur_rect(int x, int y, int w, int h, int radius) {
     if (x1 > G.W) x1 = G.W;
     if (y1 > G.H) y1 = G.H;
     int bw = x1 - x0, bh = y1 - y0;
-    if (bw <= 2 || bh <= 2 || bw > 4096 || bh > 4096) return;
+    if (bw <= 2 || bh <= 2) return;
 
-    static uint32_t line[4096];
-    int div = 2 * radius + 1;
+    if ((long)bw * bh <= BLUR_SMALL_AREA && bw <= BLUR_MAXW) {
+        blur_region(&G.comp[y0 * G.W + x0], G.W, bw, bh, radius);
+        mark_dirty(x0, y0, x1, y1);
+        return;
+    }
 
-    for (int pass = 0; pass < 2; pass++) {
-        /* Horizontal running-sum pass */
-        for (int yy = y0; yy < y1; yy++) {
-            uint32_t *row = &G.comp[yy * G.W + x0];
-            memcpy(line, row, (size_t)bw * sizeof(uint32_t));
-            uint32_t sr = 0, sg = 0, sb = 0;
-            for (int k = -radius; k <= radius; k++) {
-                int idx = k < 0 ? 0 : (k >= bw ? bw - 1 : k);
-                uint32_t c = line[idx];
-                sr += (c >> 16) & 255u; sg += (c >> 8) & 255u; sb += c & 255u;
+    /* Quarter-resolution path: box-average 4x4 blocks, blur with radius/4, bilinear upscale back. */
+    int sw = (bw + 3) / 4, sh = (bh + 3) / 4;
+    size_t need = (size_t)sw * sh;
+    if (need > blur_small_cap) {
+        uint32_t *nb = realloc(blur_small, need * sizeof(uint32_t));
+        if (!nb) { blur_region(&G.comp[y0 * G.W + x0], G.W, bw, bh, radius); mark_dirty(x0, y0, x1, y1); return; }
+        blur_small = nb; blur_small_cap = need;
+    }
+    size_t nmap = 2 * ((size_t)bw + (size_t)bh);
+    if (nmap > blur_map_cap) {
+        int *mp = realloc(blur_map, nmap * sizeof(int));
+        uint8_t *fr = realloc(blur_frac, (size_t)bw + (size_t)bh);
+        if (!mp || !fr) { blur_region(&G.comp[y0 * G.W + x0], G.W, bw, bh, radius); mark_dirty(x0, y0, x1, y1); return; }
+        blur_map = mp; blur_frac = fr; blur_map_cap = nmap;
+    }
+
+    for (int sy = 0; sy < sh; sy++) {
+        int ya = sy * 4, yb = ya + 4 > bh ? bh : ya + 4;
+        for (int sx = 0; sx < sw; sx++) {
+            int xa = sx * 4, xb = xa + 4 > bw ? bw : xa + 4;
+            uint32_t r = 0, g = 0, b = 0;
+            for (int yy = ya; yy < yb; yy++) {
+                const uint32_t *srow = &G.comp[(y0 + yy) * G.W + x0];
+                for (int xx = xa; xx < xb; xx++) {
+                    uint32_t c = srow[xx];
+                    r += (c >> 16) & 255u; g += (c >> 8) & 255u; b += c & 255u;
+                }
             }
-            for (int i = 0; i < bw; i++) {
-                row[i] = ((sr / (uint32_t)div) << 16) | ((sg / (uint32_t)div) << 8) | (sb / (uint32_t)div);
-                int out_i = i - radius; if (out_i < 0) out_i = 0;
-                int in_i  = i + radius + 1; if (in_i >= bw) in_i = bw - 1;
-                uint32_t co = line[out_i], ci = line[in_i];
-                sr += ((ci >> 16) & 255u) - ((co >> 16) & 255u);
-                sg += ((ci >> 8) & 255u)  - ((co >> 8) & 255u);
-                sb += (ci & 255u)         - (co & 255u);
-            }
+            uint32_t n = (uint32_t)((yb - ya) * (xb - xa));
+            blur_small[(size_t)sy * sw + sx] = ((r / n) << 16) | ((g / n) << 8) | (b / n);
         }
-        /* Vertical running-sum pass */
-        for (int xx = x0; xx < x1; xx++) {
-            for (int j = 0; j < bh; j++) line[j] = G.comp[(y0 + j) * G.W + xx];
-            uint32_t sr = 0, sg = 0, sb = 0;
-            for (int k = -radius; k <= radius; k++) {
-                int idx = k < 0 ? 0 : (k >= bh ? bh - 1 : k);
-                uint32_t c = line[idx];
-                sr += (c >> 16) & 255u; sg += (c >> 8) & 255u; sb += c & 255u;
-            }
-            for (int j = 0; j < bh; j++) {
-                G.comp[(y0 + j) * G.W + xx] =
-                    ((sr / (uint32_t)div) << 16) | ((sg / (uint32_t)div) << 8) | (sb / (uint32_t)div);
-                int out_j = j - radius; if (out_j < 0) out_j = 0;
-                int in_j  = j + radius + 1; if (in_j >= bh) in_j = bh - 1;
-                uint32_t co = line[out_j], ci = line[in_j];
-                sr += ((ci >> 16) & 255u) - ((co >> 16) & 255u);
-                sg += ((ci >> 8) & 255u)  - ((co >> 8) & 255u);
-                sb += (ci & 255u)         - (co & 255u);
-            }
+    }
+
+    int rs = (radius + 2) / 4; if (rs < 1) rs = 1;
+    blur_region(blur_small, sw, sw, sh, rs);
+
+    /* Source coordinate of output pixel i in small-image units: (i + 0.5) / 4 - 0.5, 8.8 fixed point. */
+    int *mx0 = blur_map, *mx1 = blur_map + bw, *my0 = blur_map + 2 * bw, *my1 = blur_map + 2 * bw + bh;
+    uint8_t *fx_t = blur_frac, *fy_t = blur_frac + bw;
+    for (int i = 0; i < bw; i++) {
+        int v = (2 * i + 1) * 32 - 128;
+        if (v < 0) v = 0;
+        int s0 = v >> 8; if (s0 > sw - 1) s0 = sw - 1;
+        int s1 = s0 + 1 > sw - 1 ? sw - 1 : s0 + 1;
+        mx0[i] = s0; mx1[i] = s1;
+        fx_t[i] = (uint8_t)(s0 >= sw - 1 ? 0 : (v & 255));
+    }
+    for (int j = 0; j < bh; j++) {
+        int v = (2 * j + 1) * 32 - 128;
+        if (v < 0) v = 0;
+        int s0 = v >> 8; if (s0 > sh - 1) s0 = sh - 1;
+        int s1 = s0 + 1 > sh - 1 ? sh - 1 : s0 + 1;
+        my0[j] = s0; my1[j] = s1;
+        fy_t[j] = (uint8_t)(s0 >= sh - 1 ? 0 : (v & 255));
+    }
+    for (int j = 0; j < bh; j++) {
+        const uint32_t *r0 = blur_small + (size_t)my0[j] * sw, *r1 = blur_small + (size_t)my1[j] * sw;
+        int fy = fy_t[j];
+        uint32_t *out = &G.comp[(y0 + j) * G.W + x0];
+        for (int i = 0; i < bw; i++) {
+            int ax = mx0[i], bx = mx1[i], fx = fx_t[i];
+            uint32_t c00 = r0[ax], c01 = r0[bx], c10 = r1[ax], c11 = r1[bx];
+            uint32_t w00 = (256 - fx) * (256 - fy), w01 = fx * (256 - fy), w10 = (256 - fx) * fy, w11 = fx * fy;
+            uint32_t Rr = ((c00 >> 16) & 255u) * w00 + ((c01 >> 16) & 255u) * w01 + ((c10 >> 16) & 255u) * w10 + ((c11 >> 16) & 255u) * w11;
+            uint32_t Gg = ((c00 >> 8) & 255u) * w00 + ((c01 >> 8) & 255u) * w01 + ((c10 >> 8) & 255u) * w10 + ((c11 >> 8) & 255u) * w11;
+            uint32_t Bb = (c00 & 255u) * w00 + (c01 & 255u) * w01 + (c10 & 255u) * w10 + (c11 & 255u) * w11;
+            out[i] = (((Rr + 32768) >> 16) << 16) | (((Gg + 32768) >> 16) << 8) | ((Bb + 32768) >> 16);
         }
     }
     mark_dirty(x0, y0, x1, y1);
