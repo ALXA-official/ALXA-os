@@ -64,42 +64,51 @@ struct pal {
     uint32_t def_acc;
 };
 
-#define THEME_LIST  "Magnesium|Frost|Aurora|Obsidian|Ember|Cobalt|Sakura|Classic"
-#define ACCENT_LIST "Sky|Orange|Cyan|Emerald|Violet|Gold|Crimson|Mint"
+#define THEME_LIST  "Dark|Light|Magnesium|Frost|Aurora|Obsidian|Ember|Cobalt|Sakura|Classic"
+#define THEME_COUNT 10
+#define THEME_LIGHT   1
+#define THEME_CLASSIC 9
+#define ACCENT_LIST "Steel|Orange|Cyan|Emerald|Violet|Gold|Crimson|Mint"
 #define BG_LIST     "Aurora|Gradient|Nebula|Prism|Grid|Solid|Picture"
 #define GLASS_LIST  "VaporGlass|Frosted|Clear|Solid"
 #define BLUR_LIST   "Off|Low|Medium|High"
 #define FONT_LIST   "Smooth|Subpixel|Crisp"
 
-static const struct pal pals[8] = {
-    /* 0: Magnesium (Signature deep slate-cobalt mineral glass) */
+static const struct pal pals[THEME_COUNT] = {
+    /* 0: Dark (very dark navy, muted steel accent) */
+    { 0x04080F, 0x0B1430, 0x060B17, 0xE6ECF5, 0x0C1322, 0x121B2D, 0xE8EEF7,
+      0x0F172A, 0x7D8AA3, 0x243456, 0x8492AB, 0x1B2A4B, 0x09101E, 0x34D399, 0xF87171, 0x7C93C4 },
+    /* 1: Light (white desktop, white windows, deep ink text) */
+    { 0xFFFFFF, 0xF2F5FA, 0xFFFFFF, 0x111827, 0xFFFFFF, 0xF5F7FA, 0x111827,
+      0xF1F4F8, 0x5B6472, 0xD0D7E2, 0x5B6472, 0xE3EAF6, 0xFFFFFF, 0x15803D, 0xDC2626, 0x3457C7 },
+    /* 2: Magnesium (Signature deep slate-cobalt mineral glass) */
     { 0x071124, 0x132B4C, 0x0C1629, 0xE2ECF9, 0x111D33, 0x172642, 0xEAF2FC,
       0x1B2B48, 0x9FB3D1, 0x334B73, 0x8499BA, 0x22385E, 0x0B1322, 0x34D399, 0xF06565, 0x38BDF8 },
-    /* 1: Frost (Arctic bright silver-ice crystal glass) */
+    /* 3: Frost (Arctic bright silver-ice crystal glass) */
     { 0xCFE2F7, 0x9EC0E6, 0xEEF4FC, 0x142033, 0xF7FAFF, 0xEBF1FA, 0x162235,
       0xDDE7F5, 0x4B5C78, 0xA8BBD8, 0x5E708E, 0xD2E3FA, 0xE6EEF9, 0x159957, 0xDC4C4C, 0x0284C7 },
-    /* 2: Aurora (Northern-lights emerald & deep midnight teal) */
+    /* 4: Aurora (Northern-lights emerald & deep midnight teal) */
     { 0x051923, 0x0B3842, 0x081E28, 0xDCF7F2, 0x0C2530, 0x123240, 0xE6FAF6,
       0x163B4A, 0x92BDB8, 0x285E6E, 0x7BA8A3, 0x1B4A5B, 0x071820, 0x34D399, 0xF87171, 0x2DD4BF },
-    /* 3: Obsidian (Ultra-dark carbon studio + luminous rim) */
+    /* 5: Obsidian (Ultra-dark carbon studio + luminous rim) */
     { 0x05070B, 0x101521, 0x090C12, 0xE5E9F2, 0x0E121B, 0x141A26, 0xECEFF6,
       0x1A2130, 0x8E9BB2, 0x2B364D, 0x77839B, 0x1F293D, 0x080B10, 0x4ADE80, 0xF87171, 0x60A5FA },
-    /* 4: Ember (Volcanic warm copper & obsidian bronze) */
+    /* 6: Ember (Volcanic warm copper & obsidian bronze) */
     { 0x1A0D08, 0x361A10, 0x1C0F0A, 0xF7E4D4, 0x24140E, 0x2E1B13, 0xF9ECE1,
       0x382118, 0xCCA892, 0x664232, 0xA48573, 0x4B2D20, 0x150B08, 0x6EE7B7, 0xFB7185, 0xFB923C },
-    /* 5: Cobalt (Royal sapphire studio) */
+    /* 7: Cobalt (Royal sapphire studio) */
     { 0x081438, 0x162F6E, 0x0C1A42, 0xE4ECFF, 0x102252, 0x162C66, 0xEDF2FF,
       0x1E377A, 0xA3B8E8, 0x3A58A6, 0x89A0D6, 0x254494, 0x0A1638, 0x34D399, 0xF87171, 0x60A5FA },
-    /* 6: Sakura (Twilight plum & rose-quartz glass) */
+    /* 8: Sakura (Twilight plum & rose-quartz glass) */
     { 0x1C0E24, 0x381B3F, 0x1F1028, 0xF7E6F5, 0x281533, 0x331C40, 0xFAF0F9,
       0x3E234D, 0xCFA8CA, 0x6B3E7A, 0xAD86AA, 0x512D63, 0x180C20, 0x4ADE80, 0xFB7185, 0xF472B6 },
-    /* 7: Classic (Crisp opaque flat workstation) */
+    /* 9: Classic (Crisp opaque flat workstation) */
     { 0x1B2838, 0x243447, 0x131B26, 0xE2E8F0, 0x1E293B, 0x263449, 0xF1F5F9,
       0x334155, 0x94A3B8, 0x475569, 0x94A3B8, 0x334155, 0x0F172A, 0x22C55E, 0xEF4444, 0x38BDF8 },
 };
 
 static const uint32_t accents[8] = {
-    0x38BDF8, 0xFB923C, 0x22D3EE, 0x34D399, 0xC084FC, 0xFBBF24, 0xF43F5E, 0x2DD4BF
+    0x7C93C4, 0xFB923C, 0x22D3EE, 0x34D399, 0xC084FC, 0xFBBF24, 0xF43F5E, 0x2DD4BF
 };
 
 struct cfg {
@@ -240,17 +249,13 @@ static int cursor_tick(void) {
 
 static void load_cfg(void) {
     reg_refresh();
-    const char *tname = reg_eff("Display/Theme", "Magnesium");
+    const char *tname = reg_eff("Display/Theme", "Dark");
     int t = opt_index(THEME_LIST, tname);
-    if (t < 0) {
-        if (!strcasecmp(tname, "Dark")) t = 0;
-        else if (!strcasecmp(tname, "Light")) t = 1;
-        else t = 0;
-    }
+    if (t < 0) t = 0;
     cf.theme_idx = t;
     cf.p = pals[t];
 
-    const char *aname = reg_eff("Display/Accent", "Sky");
+    const char *aname = reg_eff("Display/Accent", "Steel");
     int a = opt_index(ACCENT_LIST, aname);
     if (a < 0 && !strcasecmp(aname, "Flame")) a = 0;
     cf.acc = (a >= 0) ? accents[a] : cf.p.def_acc;
@@ -266,7 +271,7 @@ static void load_cfg(void) {
     }
     cf.accfg = lum(cf.acc) > 145 ? 0x0B1220 : 0xFFFFFF;
 
-    int gm = opt_index(GLASS_LIST, reg_eff("Display/Glass", t == 7 ? "Solid" : "VaporGlass"));
+    int gm = opt_index(GLASS_LIST, reg_eff("Display/Glass", t == THEME_CLASSIC ? "Solid" : "VaporGlass"));
     cf.glass_mode = gm < 0 ? 0 : gm;
 
     int op_pct = reg_eff_int("Display/GlassOpacity", cf.glass_mode == 2 ? 58 : 66);
@@ -280,7 +285,7 @@ static void load_cfg(void) {
     cf.blur_r = (cf.glass_mode == 3) ? 0 : (cf.glass_mode == 2 ? blur_px[bl] / 2 : blur_px[bl]);
     cf.sheen  = (cf.glass_mode == 0) ? 34 : (cf.glass_mode == 2 ? 18 : 0);
 
-    cf.radius = reg_eff_int("Display/CornerRadius", t == 7 ? 4 : 10);
+    cf.radius = reg_eff_int("Display/CornerRadius", t == THEME_CLASSIC ? 4 : 10);
     if (cf.radius < 0) cf.radius = 0;
     if (cf.radius > 16) cf.radius = 16;
 
@@ -291,13 +296,15 @@ static void load_cfg(void) {
     int b = opt_index(BG_LIST, reg_eff("Desktop/Background", "Aurora"));
     if (b < 0 && !strcasecmp(reg_eff("Desktop/Background", ""), "Dots")) b = 4;
     cf.bgpat = b < 0 ? 0 : b;
+    /* Light is a white desktop: solid colour unless a picture was chosen. */
+    if (t == THEME_LIGHT && cf.bgpat != 6) cf.bgpat = 5;
     snprintf(cf.pic_path, sizeof cf.pic_path, "%s", reg_eff("Desktop/Picture", ""));
     snprintf(cf.cursor_path, sizeof cf.cursor_path, "%s", reg_eff("Display/CursorFile", ""));
     cf.refresh = reg_eff_int("Display/Refresh", 60);
     if (cf.refresh != gfx_get_refresh()) gfx_set_refresh(cf.refresh);
     sync_cursor();
     cf.desk_icons = reg_eff_int("Desktop/Icons", 1);
-    cf.floating_bar = opt_index("Floating|Docked", reg_eff("Taskbar/Style", t == 7 ? "Docked" : "Floating")) == 0;
+    cf.floating_bar = opt_index("Floating|Docked", reg_eff("Taskbar/Style", t == THEME_CLASSIC ? "Docked" : "Floating")) == 0;
     cf.top = opt_index("Top|Bottom", reg_eff("Taskbar/Position", "Top")) != 1;
     cf.clock = reg_eff_int("Taskbar/Clock", 1);
     cf.h12 = opt_index("24-hour|12-hour", reg_eff("Taskbar/Format", "24-hour")) == 1;
@@ -967,8 +974,8 @@ static const struct row r_display[] = {
     INFO("Pipeline", "Scanout, cursor, and modesetting", I_GPUMODE),
     CHO("Resolution", "Live GPU modeset, or fixed firmware mode", "Display/Resolution", res_opts_buf, "Auto"),
     HEAD("Themes & VaporGlass"),
-    CHO("Theme", "8 built-in Magnesium color & glass palettes", "Display/Theme", THEME_LIST, "Magnesium"),
-    CHO("Accent color", "Highlights, active headers, and 12 Mg badge", "Display/Accent", ACCENT_LIST, "Sky"),
+    CHO("Theme", "Dark, Light, and 8 Magnesium color & glass palettes", "Display/Theme", THEME_LIST, "Dark"),
+    CHO("Accent color", "Highlights, active headers, and 12 Mg badge", "Display/Accent", ACCENT_LIST, "Steel"),
     CHO("Glass effect", "Translucent frosted glass with blurred backdrop and sheen", "Display/Glass", GLASS_LIST, "VaporGlass"),
     CHO("Font smoothing", "Anti-aliased smooth, LCD subpixel, or crisp bitmap", "Display/FontSmoothing", FONT_LIST, "Smooth"),
     CHO("Wallpaper", "Aurora, gradient, nebula, prism, grid, solid, or picture", "Desktop/Background", BG_LIST, "Aurora"),
@@ -2880,7 +2887,7 @@ static void handle_ctx_action(int idx) {
     case 0: open_win(WK_TEXTEDIT); break;
     case 1: open_win(WK_REGISTRY); break;
     case 2: {
-        int next = (cf.theme_idx + 1) % 8;
+        int next = (cf.theme_idx + 1) % THEME_COUNT;
         char tname[32];
         opt_get(THEME_LIST, next, tname, sizeof tname);
         reg_set(HIVE_USER, "Display/Theme", tname);
