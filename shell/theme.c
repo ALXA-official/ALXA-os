@@ -9,9 +9,9 @@
 #include "registry.h"
 
 static const struct pal pals[THEME_COUNT] = {
-    /* 0: Dark (very dark navy, muted steel accent) */
-    { 0x04080F, 0x0B1430, 0x060B17, 0xE6ECF5, 0x0C1322, 0x121B2D, 0xE8EEF7,
-      0x0F172A, 0x7D8AA3, 0x243456, 0x8492AB, 0x1B2A4B, 0x09101E, 0x34D399, 0xF87171, 0x7C93C4 },
+    /* 0: Dark (flat near-black blue-grey, cyan accent) */
+    { 0x020409, 0x0A1220, 0x0C1017, 0xC7D0DC, 0x151A23, 0x1C222D, 0xE6ECF4,
+      0x202634, 0x8B95A5, 0x2A3140, 0x6C7686, 0x173042, 0x0A0E15, 0x34D399, 0xF87171, 0x33B5E5 },
     /* 1: Light (white desktop, white windows, deep ink text) */
     { 0xFFFFFF, 0xF2F5FA, 0xFFFFFF, 0x111827, 0xFFFFFF, 0xF5F7FA, 0x111827,
       0xF1F4F8, 0x5B6472, 0xD0D7E2, 0x5B6472, 0xE3EAF6, 0xFFFFFF, 0x15803D, 0xDC2626, 0x3457C7 },
@@ -43,7 +43,7 @@ static const struct pal pals[THEME_COUNT] = {
 
 
 static const uint32_t accents[8] = {
-    0x7C93C4, 0xFB923C, 0x22D3EE, 0x34D399, 0xC084FC, 0xFBBF24, 0xF43F5E, 0x2DD4BF
+    0x33B5E5, 0xFB923C, 0x22D3EE, 0x34D399, 0xC084FC, 0xFBBF24, 0xF43F5E, 0x2DD4BF
 };
 
 
@@ -93,7 +93,7 @@ void theme_load(struct theme_look *o) {
     o->idx = t;
     o->p = pals[t];
 
-    const char *aname = reg_eff("Display/Accent", "Steel");
+    const char *aname = reg_eff("Display/Accent", "Holo");
     int a = theme_opt_index(ACCENT_LIST, aname);
     if (a < 0 && !strcasecmp(aname, "Flame")) a = 0;
     o->acc = (a >= 0) ? accents[a] : o->p.def_acc;
@@ -109,7 +109,7 @@ void theme_load(struct theme_look *o) {
     }
     o->accfg = theme_lum(o->acc) > 145 ? 0x0B1220 : 0xFFFFFF;
 
-    o->radius = reg_eff_int("Display/CornerRadius", t == THEME_CLASSIC ? 4 : 10);
+    o->radius = reg_eff_int("Display/CornerRadius", t == THEME_CLASSIC ? 2 : 4);
     if (o->radius < 0) o->radius = 0;
     if (o->radius > 16) o->radius = 16;
 }

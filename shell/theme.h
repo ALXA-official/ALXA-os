@@ -17,7 +17,7 @@ struct pal {
 #define THEME_COUNT 10
 #define THEME_LIGHT   1
 #define THEME_CLASSIC 9
-#define ACCENT_LIST "Steel|Orange|Cyan|Emerald|Violet|Gold|Crimson|Mint"
+#define ACCENT_LIST "Holo|Orange|Cyan|Emerald|Violet|Gold|Crimson|Mint"
 
 /* The resolved look: palette with manual overrides applied, accent, text on accent, corner radius. */
 struct theme_look {

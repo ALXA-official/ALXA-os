@@ -815,18 +815,22 @@ static void dlg_open(int type, int purpose, const char *title, const char *msg, 
 }
 
 static void draw_button(int x, int y, int w, int h, const char *label, uint32_t fg, uint32_t bg, int act, int a, int b) {
+    /* Flat chrome: solid fill with a hairline border; hover fills with the accent. */
+    const struct pal *p = &cf.p;
     int hov = hover_in(x, y, w, h);
-    uint32_t fillc = bg;
-    if (hov) {
-        int r = ((bg >> 16) & 255) + 20; if (r > 255) r = 255;
-        int g = ((bg >> 8) & 255) + 20;  if (g > 255) g = 255;
-        int bl = (bg & 255) + 20;        if (bl > 255) bl = 255;
+    uint32_t fillc = bg, fg2 = fg;
+    if (hov && bg != p->bad) { fillc = cf.acc; fg2 = cf.accfg; }
+    else if (hov) {
+        int r = ((bg >> 16) & 255) + 24; if (r > 255) r = 255;
+        int g = ((bg >> 8) & 255) + 24;  if (g > 255) g = 255;
+        int bl = (bg & 255) + 24;        if (bl > 255) bl = 255;
         fillc = ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)bl;
     }
-    int rad = cf.radius > 7 ? 7 : cf.radius;
+    int rad = cf.radius > 4 ? 4 : cf.radius;
     gfx_rrect(x, y, w, h, rad, fillc);
+    gfx_rrect_outline(x, y, w, h, rad, hov ? fillc : p->border);
     int tw = gfx_text_width(label, 1);
-    gfx_text(x + (w - tw) / 2, y + (h - 16) / 2, label, fg, 1, 1, w - 8);
+    gfx_text(x + (w - tw) / 2, y + (h - 16) / 2, label, fg2, 1, 1, w - 8);
     if (act) hot_add(x, y, w, h, act, a, b);
 }
 
@@ -915,7 +919,7 @@ static const struct row r_display[] = {
     CHO("Resolution", "Live GPU modeset, or fixed firmware mode", "Display/Resolution", res_opts_buf, "Auto"),
     HEAD("Themes & VaporGlass"),
     CHO("Theme", "Dark, Light, and 8 Magnesium color & glass palettes", "Display/Theme", THEME_LIST, "Dark"),
-    CHO("Accent color", "Highlights, active headers, and 12 Mg badge", "Display/Accent", ACCENT_LIST, "Steel"),
+    CHO("Accent color", "Highlights, active headers, and 12 Mg badge", "Display/Accent", ACCENT_LIST, "Holo"),
     CHO("Glass effect", "Translucent frosted glass with blurred backdrop and sheen", "Display/Glass", GLASS_LIST, "VaporGlass"),
     CHO("Font smoothing", "Anti-aliased smooth, LCD subpixel, or crisp bitmap", "Display/FontSmoothing", FONT_LIST, "Smooth"),
     CHO("Wallpaper", "Aurora, gradient, nebula, prism, grid, solid, or picture", "Desktop/Background", BG_LIST, "Aurora"),
@@ -928,7 +932,7 @@ static const struct row r_manual[] = {
     HEAD("Manual Glass & Geometry Tuning"),
     CHO("Glass opacity (%)", "Panel translucency from 45% to 100%", "Display/GlassOpacity", "45|52|58|66|72|78|86|94|100", "66"),
     CHO("Backdrop blur", "2-pass frosted blur strength behind windows", "Display/GlassBlur", BLUR_LIST, "Medium"),
-    CHO("Corner radius", "Window & control rounding in pixels", "Display/CornerRadius", "0|4|8|10|14", "10"),
+    CHO("Corner radius", "Window & control rounding in pixels", "Display/CornerRadius", "0|2|4|6|8|10|14", "4"),
     TOG("Desktop shortcut icons", "Show Settings, Registry & Text Editor on desktop", "Desktop/Icons", "1"),
     HEAD("Manual Hex Color Overrides (#RRGGBB)"),
     { R_TEXT, "Custom accent (#RRGGBB)", "Overrides theme accent (e.g. #00E5FF, empty = default)", "Manual/AccentHex", 0, "", 0, 0 },
