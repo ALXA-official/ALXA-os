@@ -35,7 +35,6 @@
 #include "gui_apps.h"
 #include "icons.h"
 #include "startmenu.h"
-#include "texteditor.h"
 #include "imgcodec.h"
 #include "cursorfile.h"
 #include "extapp.h"
@@ -762,9 +761,35 @@ static void scan_apps(void) {
 
 /* Runs a command name from the desktop. There is no terminal app in this build,
  * so names that are not desktop apps are refused. */
+/* Standalone programs live in /programs (MG_PROGRAMS_DIR overrides, for host tests). */
+static const char *programs_dir(void) {
+    const char *e = getenv("MG_PROGRAMS_DIR");
+    return e && e[0] ? e : "/programs";
+}
+
+/* Start /programs/<name> with an optional argument. 0 = started. */
+static int launch_program(const char *name, const char *arg) {
+    char path[320];
+    if (!name || !name[0] || strchr(name, '/') || strlen(name) > 60) return -1;
+    snprintf(path, sizeof path, "%s/%s", programs_dir(), name);
+    if (access(path, X_OK) != 0) return -1;
+    desk_hidden = 0;
+    if (ext_launch_arg(path, arg) < 0) { toast("Could not start %s", name); return -1; }
+    return 0;
+}
+
+static void open_program(const char *name, const char *arg) {
+    if (launch_program(name, arg) != 0) toast("%s is not installed in %s", name, programs_dir());
+}
+
+static void open_text_file(const char *path) { open_program("texteditor", path); }
+
+void ui_open_text(const char *path) { open_text_file(path); }
+
 void ui_run_terminal_cmd(const char *cmd) {
     int wk = apps_kind_from_name(cmd, NULL, NULL);
     if (wk > 0) { open_win(wk); return; }
+    if (launch_program(cmd, NULL) == 0) return;
     toast("No app can run %s", cmd);
 }
 
@@ -1249,13 +1274,13 @@ static void row_activate(int ci, int ri, int dir) {
         case B_REGEDIT: open_win(WK_REGISTRY); break;
         case B_EDIT_USERCONF: {
             char p[200];
-            open_win_arg(WK_TEXTEDIT, mg_conf_user_path(p, sizeof p));
+            open_text_file(mg_conf_user_path(p, sizeof p));
             break;
         }
         case B_EDIT_SYSCONF: {
             char p[200];
             mg_conf_ensure_template();
-            open_win_arg(WK_TEXTEDIT, mg_conf_sys_path(p, sizeof p));
+            open_text_file(mg_conf_sys_path(p, sizeof p));
             break;
         }
         case B_RELOAD_CONF: {
@@ -1761,19 +1786,22 @@ static const char *const mi_term0[] = { "Clear terminal", "Restart shell", "Clos
 static const char *const mn_app_def[] = { "Window", NULL };
 static const char *const mi_app0[] = { "Maximize / Restore", "Minimize", "Close window", NULL };
 
-static const char *const mn_text[] = { "File", "Edit", NULL };
-static const char *const mi_text0[] = { "New        Ctrl+N", "Open...    Ctrl+O", "Save       Ctrl+S", "Save As...", "Close", NULL };
-static const char *const mi_text1[] = { "Select All  Ctrl+A", "Cut        Ctrl+X", "Copy       Ctrl+C", "Paste      Ctrl+V", NULL };
 
 static const char *const *menu_names(int kind) {
-    if (kind == WK_TEXTEDIT) return mn_text;
+    if (kind >= WK_EXT0 && kind < WK_EXT0 + EXT_MAX) {
+        const char *const *t = ext_menu_titles(kind - WK_EXT0);
+        if (t) return t;
+    }
     if (kind == WK_SETTINGS) return mn_settings;
     if (kind == WK_REGISTRY) return mn_registry;
     if (kind == WK_TERMINAL) return mn_terminal;
     return mn_app_def;
 }
 static const char *const *menu_items(int kind, int m) {
-    if (kind == WK_TEXTEDIT) return m == 0 ? mi_text0 : mi_text1;
+    if (kind >= WK_EXT0 && kind < WK_EXT0 + EXT_MAX) {
+        const char *const *it = ext_menu_items(kind - WK_EXT0, m);
+        if (it) return it;
+    }
     if (kind == WK_SETTINGS) return m == 0 ? mi_set0 : mi_set1;
     if (kind == WK_REGISTRY) return m == 0 ? mi_reg0 : m == 1 ? mi_reg1 : mi_reg2;
     if (kind == WK_TERMINAL) return mi_term0;
@@ -1800,7 +1828,11 @@ static void ext_service(int mask) {
         int ew, eh;
         char title[44];
         if (!ext_info(s, &ew, &eh, title, sizeof title)) continue;
-        if (win_by_kind(kind)) continue;          /* size and title are set once, at hello */
+        struct win *ew_win = win_by_kind(kind);
+        if (ew_win) {                             /* size is set once, at hello; title may change */
+            snprintf(ew_win->title, sizeof ew_win->title, "%.38s", title);
+            continue;
+        }
         struct win *w = open_win(kind);
         if (!w) continue;
         w->w = ew + 4;
@@ -1824,16 +1856,22 @@ static void close_win(struct win *w) {
 }
 
 /* Closing a window the user asked for: the Text Editor may keep it open to warn about unsaved text. */
+/* Standalone apps decide for themselves (the Text Editor warns about unsaved text).
+ * The window closes when the app exits. */
 static void user_close(struct win *w) {
-    if (w && w->kind == WK_TEXTEDIT && !texted_close_ok()) return;
-    if (w) close_win(w);
+    if (!w) return;
+    if (w->kind >= WK_EXT0 && w->kind < WK_EXT0 + EXT_MAX) {
+        if (ext_alive(w->kind - WK_EXT0)) ext_request_close(w->kind - WK_EXT0);
+        else close_win(w);
+        return;
+    }
+    close_win(w);
 }
 
 static const char *kind_icon(int kind) {
     switch (kind) {
     case WK_SETTINGS: return "settings";
     case WK_REGISTRY: return "registry";
-    case WK_TEXTEDIT: return "texteditor";
     default:          return "app";
     }
 }
@@ -1853,7 +1891,6 @@ static const char *kind_sym(int kind) {
     case WK_IMGVIEW:   return "Pv";
     case WK_VIDEO:     return "Vp";
     case WK_BROWSER:   return "Wb";
-    case WK_TEXTEDIT:  return "Te";
     default:           return "Mg";
     }
 }
@@ -1863,8 +1900,7 @@ static struct win *open_win_arg(int kind, const char *arg) {
     if (w) {
         w->minimized = 0;
         raise_win(w);
-        if (kind == WK_TEXTEDIT) { if (arg && arg[0]) texted_open(arg); }
-        else if (kind == WK_TERMINAL && term.pty_fd < 0)
+        if (kind == WK_TERMINAL && term.pty_fd < 0)
             term_start((w->w - 20) / 8, (w->h - TITLE_H - MENU_H - 16) / 16, NULL);
         else if (kind >= WK_FILES && arg && arg[0]) {
             int dw = w->w, dh = w->h;
@@ -1891,11 +1927,6 @@ static struct win *open_win_arg(int kind, const char *arg) {
         w->h = dh - 50 < 470 ? dh - 24 : 470;
         nexp = 0; exp_set(HIVE_SYSTEM, "", 1); exp_set(HIVE_USER, "", 1);
         memset(&rg, 0, sizeof rg);
-    } else if (kind == WK_TEXTEDIT) {
-        texted_open(arg);
-        snprintf(w->title, sizeof w->title, "Text Editor");
-        w->w = W - 80 < 720 ? W - 40 : 720;
-        w->h = dh - 50 < 480 ? dh - 24 : 480;
     } else if (kind == WK_TERMINAL) {
         snprintf(w->title, sizeof w->title, "Terminal");
         w->w = W - 80 < 680 ? W - 40 : 680;
@@ -1919,7 +1950,6 @@ static void draw_window(struct win *w, int active) {
     const struct pal *p = &cf.p;
     cur_wid = w->id;
     reset_ui_clip();
-    if (w->kind == WK_TEXTEDIT) texted_title(w->title, sizeof w->title);
     hot_add(w->x, w->y, w->w, w->h, A_WINBODY, w->id, 0);
 
     int rad = w->maximized ? 4 : cf.radius;
@@ -1985,7 +2015,6 @@ static void draw_window(struct win *w, int active) {
     if (w->kind == WK_SETTINGS) settings_draw(cx, cy, cw, ch);
     else if (w->kind == WK_REGISTRY) registry_draw(cx, cy, cw, ch);
     else if (w->kind == WK_TERMINAL) terminal_draw(cx, cy, cw, ch, active);
-    else if (w->kind == WK_TEXTEDIT) texted_draw(cx, cy, cw, ch, active);
     else apps_draw_window(w->kind, cx, cy, cw, ch, active);
 
     reset_ui_clip();
@@ -2046,8 +2075,8 @@ static void menu_action(struct win *w, int m, int i) {
         if (i == 0) term_reset_grid();
         else if (i == 1) { term_stop(); term_start(term.cols, term.rows, NULL); }
         else close_win(w);
-    } else if (w->kind == WK_TEXTEDIT) {
-        if (texted_menu(m, i)) user_close(w);
+    } else if (w->kind >= WK_EXT0 && w->kind < WK_EXT0 + EXT_MAX && ext_menu_titles(w->kind - WK_EXT0)) {
+        ext_menu_act(w->kind - WK_EXT0, m, i);
     } else {
         if (i == 0) toggle_maximize(w);
         else if (i == 1) w->minimized = 1;
@@ -2091,7 +2120,7 @@ void ui_system_action(int id) {
 static const char *pin_label(const char *n, char *sym, int *kind_out) {
     if (!strcasecmp(n, "settings")) { strcpy(sym, "St"); *kind_out = WK_SETTINGS; return "Settings"; }
     if (!strcasecmp(n, "registry")) { strcpy(sym, "Rg"); *kind_out = WK_REGISTRY; return "Registry"; }
-    if (!strcasecmp(n, "texteditor")) { strcpy(sym, "Te"); *kind_out = WK_TEXTEDIT; return "Text Editor"; }
+    if (!strcasecmp(n, "texteditor")) { strcpy(sym, "Te"); *kind_out = 0; return "Text Editor"; }
     sym[0] = (char)toupper((unsigned char)n[0]);
     sym[1] = n[1] ? (char)tolower((unsigned char)n[1]) : ' ';
     sym[2] = 0;
@@ -2103,7 +2132,6 @@ static const char *win_pin_key(int kind) {
     switch (kind) {
     case WK_SETTINGS:  return "settings";
     case WK_REGISTRY:  return "registry";
-    case WK_TEXTEDIT:  return "texteditor";
     default:           return "";
     }
 }
@@ -2373,7 +2401,7 @@ static void draw_wallpaper(void) {
 static const struct { const char *icon, *label; int kind; } desk_shortcuts[] = {
     { "settings",   "Settings",    WK_SETTINGS },
     { "registry",   "Registry",    WK_REGISTRY },
-    { "texteditor", "Text Editor", WK_TEXTEDIT },
+    { "texteditor", "Text Editor", 0 },
 };
 
 /* ================= Desktop folder (~/Desktop): your own icons ================= */
@@ -2455,7 +2483,7 @@ static void desk_open_item(const struct desk_item *it) {
     snprintf(full, sizeof full, "%s/%s", dir, it->name);
     desk_hidden = 0;
     if (it->is_dir) toast("Folders can't be opened yet");
-    else if (!strcmp(it->sym, "Tx")) open_win_arg(WK_TEXTEDIT, full);
+    else if (!strcmp(it->sym, "Tx")) open_text_file(full);
     else toast("No app opens %s yet", it->name);
 }
 
@@ -2792,14 +2820,14 @@ static void pin_click(int i) {
     else {
         int wk = apps_kind_from_name(name, NULL, NULL);
         if (wk > 0) toggle_open(wk);
-        else toast("No app named %s", name);
+        else ui_run_terminal_cmd(name);
     }
 }
 
 static void handle_ctx_action(int idx) {
     ctx_open = 0;
     switch (idx) {
-    case 0: open_win(WK_TEXTEDIT); break;
+    case 0: open_program("texteditor", NULL); break;
     case 1: open_win(WK_REGISTRY); break;
     case 2: {
         int next = (cf.theme_idx + 1) % THEME_COUNT;
@@ -2819,7 +2847,7 @@ static void handle_ctx_action(int idx) {
     }
     case 4: {
         char p[200];
-        open_win_arg(WK_TEXTEDIT, mg_conf_user_path(p, sizeof p));
+        open_text_file(mg_conf_user_path(p, sizeof p));
         break;
     }
     case 5:
@@ -2836,11 +2864,6 @@ static int on_mouse(const struct gfx_mouse *mev) {
 
     /* While the Start menu is open it owns drags, release and the wheel. */
     if (start_open && startmenu_mouse(mev)) return 1;
-    /* Text Editor: drag to select, release ends the selection */
-    if ((mev->kind == GM_MOVE && (mev->buttons_down & 1)) || mev->kind == GM_RELEASE) {
-        if (texted_drag(x, y, mev->kind == GM_RELEASE)) return 1;
-    }
-
     /* Desktop folder icon drag in progress */
     if (desk_drag >= 0) {
         if (mev->kind == GM_MOVE && (mev->buttons_down & 1)) { desk_drag_move(x, y); return 1; }
@@ -2853,7 +2876,6 @@ static int on_mouse(const struct gfx_mouse *mev) {
             struct win *w = win_by_id(zord[i]);
             if (!w || w->minimized || !point_in(x, y, w->x, w->y, w->w, w->h)) continue;
             if (w->kind == WK_SETTINGS) { st.scroll += d * 2; if (st.scroll < 0) st.scroll = 0; }
-            else if (w->kind == WK_TEXTEDIT) texted_wheel(d);
             else if (w->kind == WK_REGISTRY) {
                 if (x < w->x + w->w / 3) { rg.tsel += d; rg.vsel = 0; if (rg.tsel < 0) rg.tsel = 0; }
                 else { rg.vsel += d; if (rg.vsel < 0) rg.vsel = 0; }
@@ -2928,7 +2950,6 @@ static int on_mouse(const struct gfx_mouse *mev) {
     if (w) raise_win(w);
 
     if (hh.act >= ACT_SM_BASE && hh.act < ACT_SM_END) { startmenu_hotspot(hh.act, hh.a, hh.b, x, y); return 1; }
-    if (hh.act == ACT_TE_BODY) { texted_press(x, y); return 1; }
 
     if (hh.act >= ACT_APP_BASE) {
         apps_on_hotspot(hh.act, hh.a, hh.b, x, y, mev->btn);
@@ -2941,7 +2962,8 @@ static int on_mouse(const struct gfx_mouse *mev) {
     case A_PIN: pin_click(hh.a); break;
     case A_DESK_ICON:
         if (hh.a >= 0 && hh.a < N(desk_shortcuts)) {
-            open_win_arg(desk_shortcuts[hh.a].kind, NULL);
+            if (desk_shortcuts[hh.a].kind) open_win_arg(desk_shortcuts[hh.a].kind, NULL);
+            else open_program(desk_shortcuts[hh.a].icon, NULL);
             desk_hidden = 0;
         }
         break;
@@ -3017,7 +3039,6 @@ static void on_key(int k) {
     if (dlg.type) { dialog_key(k); return; }
     if (start_open) { startmenu_key(k); return; }
     struct win *a = active_win();
-    if (a && a->kind == WK_TEXTEDIT && !menu_win && k == CK('N')) { texted_key(k); return; }
 
     if (menu_win) {
         struct win *mw = win_by_id(menu_win);
@@ -3082,8 +3103,6 @@ static void on_key(int k) {
             term_start((a->w - 20) / 8, (a->h - TITLE_H - MENU_H - 16) / 16, NULL);
         else
             term_send_key(k);
-    } else if (a->kind == WK_TEXTEDIT) {
-        texted_key(k);
     } else if (a->kind >= WK_FILES) {
         apps_on_key(a->kind, k);
     }
@@ -3155,12 +3174,12 @@ int gui_run(void) {
         char *sp = NULL;
         for (char *t = strtok_r(tb, ",", &sp); t; t = strtok_r(NULL, ",", &sp)) {
             if (!strcmp(t, "start")) { start_open = 1; startmenu_open(); }
-            else if (!strncmp(t, "edit:", 5)) open_win_arg(WK_TEXTEDIT, t + 5);
+            else if (!strncmp(t, "edit:", 5)) open_text_file(t + 5);
             else if (!strcmp(t, "settings_dp")) { open_win(WK_SETTINGS); open_cat(1); }
             else if (!strcmp(t, "settings_mn")) { open_win(WK_SETTINGS); open_cat(2); }
             else if (!strcmp(t, "settings_nw")) { open_win(WK_SETTINGS); open_cat(3); }
             else if (!strcmp(t, "settings_dv")) { open_win(WK_SETTINGS); open_cat(4); }
-            else if (!strcmp(t, "texteditor")) open_win(WK_TEXTEDIT);
+            else if (!strcmp(t, "texteditor")) open_program("texteditor", NULL);
             else if (!strcmp(t, "registry")) open_win(WK_REGISTRY);
             else if (!strncmp(t, "ext:", 4)) launch_ext(t + 4);
             else {

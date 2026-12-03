@@ -1,5 +1,6 @@
 /*
- * texteditor.h - the built-in Text Editor window (shell/texteditor.c).
+ * texteditor.h - the Text Editor module (shell/texteditor.c), built into the
+ * standalone program /programs/texteditor (programs/texteditor.c).
  * Original code by alxa, MIT licensed.
  */
 #ifndef MG_TEXTEDITOR_H

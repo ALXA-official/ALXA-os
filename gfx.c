@@ -1317,6 +1317,19 @@ void gfx_clip(int x, int y, int w, int h) {
     if (G.cly1 < G.cly0) G.cly1 = G.cly0;
 }
 
+/* Offscreen drawing for standalone apps: the drawing surface becomes a caller-owned
+ * XRGB buffer (w x h, row-major). Only the app's own buffer is written; gfx_present
+ * does nothing because the app never opens the display. */
+void gfx_target_set(uint32_t *px, int w, int h) {
+    if (!px || w < 1 || h < 1) return;
+    G.comp = px;
+    G.W = w;
+    G.H = h;
+    G.clx0 = 0; G.cly0 = 0; G.clx1 = w; G.cly1 = h;
+    G.dx0 = 0; G.dy0 = 0; G.dx1 = w; G.dy1 = h;
+    G.pdx0 = 0; G.pdy0 = 0; G.pdx1 = w; G.pdy1 = h;
+}
+
 void gfx_clip_reset(void) {
     G.clx0 = 0; G.cly0 = 0; G.clx1 = G.W; G.cly1 = G.H;
 }

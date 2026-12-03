@@ -14,6 +14,9 @@
  * when the app says hello. */
 int  ext_launch(const char *path);
 
+/* Same, passing one argument (argv[1], e.g. a file to open). */
+int  ext_launch_arg(const char *path, const char *arg);
+
 /* Read messages from all apps. Returns a bit mask of slots that changed (new
  * window, new frame, or exited). Call once per loop iteration. */
 int  ext_pump(void);
@@ -33,5 +36,16 @@ void ext_key(int s, int k);
 
 /* Stop the app and free its slot. Safe to call twice. */
 void ext_close(int s);
+
+/* Ask the app to close itself (it may refuse, e.g. for unsaved text). */
+void ext_request_close(int s);
+int  ext_closing(int s);
+
+/* Menus the app defined (MGAP_MENU_DEF). Arrays are NULL-terminated; NULL if none. */
+const char *const *ext_menu_titles(int s);
+const char *const *ext_menu_items(int s, int m);
+
+/* The user picked item i of menu m. */
+void ext_menu_act(int s, int m, int i);
 
 #endif

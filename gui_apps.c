@@ -51,7 +51,6 @@ int apps_kind_from_name(const char *name, const char **sym_out, const char **lab
         /* Only the essentials ship as desktop apps. */
         { "settings",   WK_SETTINGS, "St", "Settings" },
         { "registry",   WK_REGISTRY, "Rg", "Registry" },
-        { "texteditor", WK_TEXTEDIT, "Te", "Text Editor" },
     };
     for (int i = 0; i < N(map); i++) {
         if (!strcasecmp(name, map[i].cmd)) {
@@ -163,7 +162,7 @@ static void files_open_selected(void) {
         return;
     }
     /* Open regular files in Notes */
-    ui_open_app(WK_TEXTEDIT, full);
+    ui_open_text(full);
 }
 
 static void files_draw(const struct ui_theme *t, int x, int y, int cw, int ch) {

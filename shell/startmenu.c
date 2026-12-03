@@ -61,12 +61,21 @@ static const struct sm_app *cat_find(const char *id) {
     return NULL;
 }
 
+/* Known standalone programs get a proper name and icon; others show their file name. */
+static const char *program_label(const char *file) {
+    if (!strcmp(file, "texteditor")) return "Text Editor";
+    return file;
+}
+static const char *program_icon(const char *file) {
+    if (!strcmp(file, "texteditor")) return "texteditor";
+    return "executable";
+}
+
 /* Built-in apps first, then any executable in the program folders. */
 static void cat_scan(void) {
     ncat = 0;
     cat_add("settings", "Settings", "settings", WK_SETTINGS);
     cat_add("registry", "Registry", "registry", WK_REGISTRY);
-    cat_add("texteditor", "Text Editor", "texteditor", WK_TEXTEDIT);
     static const char *dirs[] = { "/programs", "/data/programs", NULL };
     for (int d = 0; dirs[d]; d++) {
         DIR *dp = opendir(dirs[d]);
@@ -79,7 +88,7 @@ static void cat_scan(void) {
             snprintf(full, sizeof full, "%s/%s", dirs[d], e->d_name);
             if (stat(full, &st) != 0 || !S_ISREG(st.st_mode) || access(full, X_OK) != 0) continue;
             if (cat_find(e->d_name)) continue;
-            cat_add(e->d_name, e->d_name, "executable", 0);
+            cat_add(e->d_name, program_label(e->d_name), program_icon(e->d_name), 0);
         }
         closedir(dp);
     }

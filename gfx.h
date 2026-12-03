@@ -86,6 +86,9 @@ int  gfx_get_font_mode(void);
 
 void gfx_clip(int x, int y, int w, int h);
 void gfx_clip_reset(void);
+
+/* Draw into a caller-owned buffer instead of the screen (standalone apps). */
+void gfx_target_set(uint32_t *px, int w, int h);
 void gfx_mark_all_dirty(void);
 
 void gfx_put(int x, int y, uint32_t rgb);

@@ -21,8 +21,15 @@ enum {
     MGAP_FRAME = 2,    /* app -> desk: buffer updated, show it */
     MGAP_MOUSE = 10,   /* desk -> app: a=x, b=y, c=MGAP_PRESS/RELEASE/MOVE, d=button (0 left, 1 middle, 2 right) */
     MGAP_KEY   = 11,   /* desk -> app: a=key (ASCII, or Enter 13, Backspace 8/127, Esc 27) */
-    MGAP_QUIT  = 12    /* desk -> app: window was closed, exit */
+    MGAP_QUIT  = 12,   /* desk -> app: exit now (forced close) */
+    MGAP_TITLE = 3,    /* app -> desk: text=new window title */
+    MGAP_MENU_DEF = 4, /* app -> desk: a=menu index (0..3), b=item index (-1 = menu title), text=label */
+    MGAP_CLOSE_REQ = 13, /* desk -> app: user clicked close; exit if it is safe, else stay and warn */
+    MGAP_MENU_ACT = 14   /* desk -> app: a=menu index, b=item index (the user picked this item) */
 };
+
+#define MGAP_MENUS 4       /* menus per app (titles in the menu bar) */
+#define MGAP_ITEMS 10      /* items per menu */
 
 enum { MGAP_PRESS = 0, MGAP_RELEASE = 1, MGAP_MOVE = 2 };
 

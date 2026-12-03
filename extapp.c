@@ -23,15 +23,22 @@
 #define EXT_MAX_DIM 2048
 
 struct ext_slot {
-    int used, dead, ready, fd, pid;
+    int used, dead, ready, fd, pid, closing;
     int w, h;
     size_t bytes;
     uint32_t *px;
     char title[44];
+    /* menus the app defined; the pointer arrays are NULL-terminated for gui.c */
+    char mtext[MGAP_MENUS][MGAP_ITEMS + 1][44];
+    const char *mtitle_p[MGAP_MENUS + 1];
+    const char *mitem_p[MGAP_MENUS][MGAP_ITEMS + 1];
+    int nmenus;
 };
 static struct ext_slot ext[EXT_MAX];
 
-int ext_launch(const char *path) {
+int ext_launch(const char *path) { return ext_launch_arg(path, NULL); }
+
+int ext_launch_arg(const char *path, const char *arg) {
     int s = -1;
     for (int i = 0; i < EXT_MAX; i++) if (!ext[i].used) { s = i; break; }
     if (s < 0 || !path || access(path, X_OK) != 0) return -1;
@@ -45,7 +52,7 @@ int ext_launch(const char *path) {
         if (sv[1] != MGAP_FD) dup2(sv[1], MGAP_FD);
         fcntl(MGAP_FD, F_SETFD, 0);
         setenv("MG_APP_FD", "3", 1);
-        char *argv[] = { (char *)path, NULL };
+        char *argv[] = { (char *)path, (char *)arg, NULL };
         execv(path, argv);
         _exit(127);
     }
@@ -82,6 +89,27 @@ static void slot_hello(struct ext_slot *e, struct msghdr *mh, const struct mgap_
     e->ready = 1;
 }
 
+/* Store one menu entry from MGAP_MENU_DEF. Bad indices are ignored. */
+static void slot_menu_def(struct ext_slot *e, const struct mgap_msg *m) {
+    if (m->a < 0 || m->a >= MGAP_MENUS) return;
+    int mi = m->a;
+    if (m->b == -1) {
+        snprintf(e->mtext[mi][MGAP_ITEMS], sizeof e->mtext[mi][MGAP_ITEMS], "%.43s", m->text);
+        e->mtitle_p[mi] = e->mtext[mi][MGAP_ITEMS];
+        if (mi + 1 > e->nmenus) e->nmenus = mi + 1;
+        /* keep the array terminated after the last menu seen */
+        e->mtitle_p[e->nmenus] = NULL;
+        return;
+    }
+    if (m->b < 0 || m->b >= MGAP_ITEMS) return;
+    snprintf(e->mtext[mi][m->b], sizeof e->mtext[mi][m->b], "%.43s", m->text);
+    e->mitem_p[mi][m->b] = e->mtext[mi][m->b];
+    /* items are kept in order; the terminator follows the highest index set so far */
+    int n = 0;
+    while (n < MGAP_ITEMS && e->mitem_p[mi][n]) n++;
+    e->mitem_p[mi][n] = NULL;
+}
+
 int ext_pump(void) {
     int mask = 0;
     for (int s = 0; s < EXT_MAX; s++) {
@@ -111,6 +139,13 @@ int ext_pump(void) {
                 if (e->dead) { mask |= 1 << s; break; }
             } else if (m.type == MGAP_FRAME) {
                 if (e->ready) mask |= 1 << s;
+            } else if (m.type == MGAP_TITLE) {
+                if (e->ready) {
+                    snprintf(e->title, sizeof e->title, "%.43s", m.text);
+                    mask |= 1 << s;
+                }
+            } else if (m.type == MGAP_MENU_DEF) {
+                slot_menu_def(e, &m);
             }
         }
         if (!e->dead) {
@@ -169,6 +204,40 @@ void ext_key(int s, int k) {
     m.type = MGAP_KEY;
     m.a = k;
     send_msg(&ext[s], &m);
+}
+
+void ext_request_close(int s) {
+    if (!ext_alive(s) || !ext[s].ready) { ext_close(s); return; }
+    struct mgap_msg m;
+    memset(&m, 0, sizeof m);
+    m.type = MGAP_CLOSE_REQ;
+    send_msg(&ext[s], &m);
+    ext[s].closing = 1;
+}
+
+int ext_closing(int s) {
+    return s >= 0 && s < EXT_MAX && ext[s].used && ext[s].closing;
+}
+
+const char *const *ext_menu_titles(int s) {
+    if (!ext_alive(s) || !ext[s].ready || ext[s].nmenus == 0) return NULL;
+    return ext[s].mtitle_p;
+}
+
+const char *const *ext_menu_items(int s, int m) {
+    if (!ext_alive(s) || !ext[s].ready || m < 0 || m >= MGAP_MENUS) return NULL;
+    if (!ext[s].mitem_p[m][0]) return NULL;
+    return ext[s].mitem_p[m];
+}
+
+void ext_menu_act(int s, int m, int i) {
+    if (!ext_alive(s) || !ext[s].ready) return;
+    struct mgap_msg msg;
+    memset(&msg, 0, sizeof msg);
+    msg.type = MGAP_MENU_ACT;
+    msg.a = m;
+    msg.b = i;
+    send_msg(&ext[s], &msg);
 }
 
 void ext_close(int s) {

@@ -11,8 +11,8 @@
 #     AMD PCnet, Hyper-V, USB Ethernet) with DHCPv4/DNS in the shell, plus broad
 #     storage drivers (NVMe, SATA/AHCI, USB mass storage) and VFAT support so
 #     /data disks can be FAT-formatted as well as ext2.
-#   - Built-in desktop apps in /programs (Files, Notes, Calculator, Canvas,
-#     System Monitor, Network Center, Mg Mines), compiled from programs/.
+#   - Standalone apps in /programs (Text Editor so far), each its own process,
+#     compiled from programs/ and shell/texteditor.c.
 set -euo pipefail
 
 KERNEL_VERSION="${KERNEL_VERSION:-6.12.1}"
@@ -213,7 +213,11 @@ cd ..
 # 2) initramfs: our programs only, statically linked (no libraries in the OS)
 gcc -static -O2 -I.. -I../shell -o ../init \
   ../boot.c ../shell.c ../users.c ../line.c ../cmds.c \
-  ../editor.c ../registry.c ../gfx.c ../shell/gui.c ../shell/theme.c ../shell/icons.c ../shell/startmenu.c ../shell/texteditor.c ../gui_apps.c ../media_apps.c ../imgcodec.c ../cursorfile.c ../extapp.c ../net.c ../session/supervise.c -lcrypt -lm
+  ../editor.c ../registry.c ../gfx.c ../shell/gui.c ../shell/theme.c ../shell/icons.c ../shell/startmenu.c ../gui_apps.c ../media_apps.c ../imgcodec.c ../cursorfile.c ../extapp.c ../net.c ../session/supervise.c -lcrypt -lm
+
+# Standalone programs. Each one is its own process, started by the desktop from /programs.
+gcc -static -O2 -I.. -I../shell -I../programs -o texteditor.bin \
+  ../programs/texteditor.c ../programs/appkit.c ../shell/texteditor.c ../shell/theme.c ../registry.c ../gfx.c -lm
 
 rm -rf rootfs && mkdir rootfs
 cp ../init rootfs/init
@@ -221,6 +225,8 @@ chmod 755 rootfs/init
 # /programs is where commands live (PATH includes it). The OS ships no
 # built-in programs apart from the desktop's own apps; add static binaries here.
 mkdir -p rootfs/programs
+cp texteditor.bin rootfs/programs/texteditor
+chmod 755 rootfs/programs/texteditor
 # /sbin/passwd is the same program; it is setuid root so users can change their
 # own password (it refuses to do anything else when run setuid).
 mkdir -p rootfs/sbin
