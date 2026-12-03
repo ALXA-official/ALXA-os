@@ -21,8 +21,8 @@ jobs:
 
       - name: Text Editor host unit tests
         run: |
-          gcc -std=gnu11 -Wall -I. -Ishell tests/texteditor-test.c -o /tmp/texteditor-test
-          /tmp/texteditor-test
+          gcc -std=gnu11 -Wall -I. -Ishell tests/texteditor-test.c -o /tmp/magnesium-texteditor-test
+          /tmp/magnesium-texteditor-test
 
       - name: Build kernel + initramfs + disk
         run: |

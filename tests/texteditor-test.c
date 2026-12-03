@@ -43,9 +43,15 @@ static void save_as(const char *path) {
     texted_key(13);
 }
 
+static void check_file(const char *path, const char *expected) {
+    char *actual = slurp(path);
+    CHECK(actual != NULL);
+    if (actual) CHECK(strcmp(actual, expected) == 0);
+}
+
 int main(void) {
-    setenv("HOME", "/tmp/texteditor-test", 1);
-    system("mkdir -p /tmp/texteditor-test && rm -f /tmp/texteditor-test/*.txt");
+    setenv("HOME", "/tmp/magnesium-texteditor-test-data", 1);
+    system("mkdir -p /tmp/magnesium-texteditor-test-data && rm -f /tmp/magnesium-texteditor-test-data/*.txt");
 
     texted_open(NULL);
     type("abc"); texted_key(13); type("def");       /* abc / def */
@@ -76,34 +82,34 @@ int main(void) {
     /* Save as, then reopen, edit, save again */
     doc_reset();
     type("line one"); texted_key(13); type("line two");
-    save_as("/tmp/texteditor-test/a.txt");
-    CHECK(strcmp(slurp("/tmp/texteditor-test/a.txt"), "line one\nline two") == 0);
+    save_as("/tmp/magnesium-texteditor-test-data/a.txt");
+    check_file("/tmp/magnesium-texteditor-test-data/a.txt", "line one\nline two");
 
     /* Unsaved change: the first close request only warns */
     type("!");
     CHECK(texted_close_ok() == 0);
     CHECK(texted_close_ok() == 1);
 
-    texted_open("/tmp/texteditor-test/a.txt");
+    texted_open("/tmp/magnesium-texteditor-test-data/a.txt");
     CHECK(nln == 2 && strcmp(ln[1].s, "line two") == 0);
     texted_key(GK_DOWN);
     texted_key(GK_END);
     type("3");
     texted_key(19);                                  /* Ctrl+S on a named file */
-    CHECK(strcmp(slurp("/tmp/texteditor-test/a.txt"), "line one\nline two3") == 0);
+    check_file("/tmp/magnesium-texteditor-test-data/a.txt", "line one\nline two3");
 
     /* A trailing newline survives a save and reload */
     doc_reset();
     type("x"); texted_key(13);
     texted_key(19);
-    CHECK(strcmp(slurp("/tmp/texteditor-test/a.txt"), "x\n") == 0);
-    texted_open("/tmp/texteditor-test/a.txt");
+    check_file("/tmp/magnesium-texteditor-test-data/a.txt", "x\n");
+    texted_open("/tmp/magnesium-texteditor-test-data/a.txt");
     CHECK(nln == 2 && strcmp(ln[0].s, "x") == 0 && strcmp(ln[1].s, "") == 0);
 
     /* Oversized and unreadable files must not replace the current document. */
     doc_reset();
     type("keep this document");
-    const char *large_path = "/tmp/texteditor-test/too-large.txt";
+    const char *large_path = "/tmp/magnesium-texteditor-test-data/too-large.txt";
     FILE *large = fopen(large_path, "wb");
     CHECK(large != NULL);
     if (large) {
@@ -118,7 +124,7 @@ int main(void) {
     }
 
     /* Opening a directory fails with an I/O error and preserves the buffer. */
-    texted_open("/tmp/texteditor-test");
+    texted_open("/tmp/magnesium-texteditor-test-data");
     CHECK(nln == 1 && strcmp(ln[0].s, "keep this document") == 0);
     CHECK(strncmp(msg, "Open failed:", 12) == 0);
 
