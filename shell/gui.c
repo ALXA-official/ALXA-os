@@ -2151,6 +2151,55 @@ static void toggle_open(int kind) {
 
 static char pins[16][40];
 static int npins;
+static void pin_click(int i);
+static char pins_src[256];                 /* the Taskbar/Pinned string pins[] was parsed from */
+static int pin_geo_x[16], pin_geo_w[16];   /* last drawn pin rectangles, for drag reorder */
+static int pin_drag = -1, pin_drag_moved, pin_drag_orig, pin_drag_sx;
+
+static void save_pin_order(void) {
+    char out[256] = "";
+    size_t l = 0;
+    for (int i = 0; i < npins; i++) {
+        int n = snprintf(out + l, sizeof out - l, "%s%s", i ? "," : "", pins[i]);
+        if (n < 0 || (size_t)n >= sizeof out - l) break;
+        l += (size_t)n;
+    }
+    if (reg_set(HIVE_USER, "Taskbar/Pinned", out) < 0) save_error("the pin order");
+    snprintf(pins_src, sizeof pins_src, "%s", out);
+    snprintf(cf.pinned, sizeof cf.pinned, "%s", out);   /* keep the in-memory copy in sync */
+}
+
+static void pin_drag_begin(int idx, int x) {
+    if (idx < 0 || idx >= npins) return;
+    pin_drag = idx;
+    pin_drag_orig = idx;
+    pin_drag_moved = 0;
+    pin_drag_sx = x;
+}
+
+static void pin_drag_move(int x) {
+    if (pin_drag < 0 || pin_drag >= npins) return;
+    if (abs(x - pin_drag_sx) > 6) pin_drag_moved = 1;
+    if (!pin_drag_moved) return;
+    int t = 0;
+    for (int i = 0; i < npins; i++)
+        if (pin_geo_x[i] + pin_geo_w[i] / 2 < x) t++;
+    if (t > npins - 1) t = npins - 1;
+    if (t == pin_drag) return;
+    char tmp[40];
+    snprintf(tmp, sizeof tmp, "%s", pins[pin_drag]);
+    if (t < pin_drag) memmove(&pins[t + 1], &pins[t], sizeof pins[0] * (size_t)(pin_drag - t));
+    else              memmove(&pins[pin_drag], &pins[pin_drag + 1], sizeof pins[0] * (size_t)(t - pin_drag));
+    snprintf(pins[t], sizeof pins[0], "%s", tmp);
+    pin_drag = t;
+}
+
+static void pin_drag_end(void) {
+    int orig = pin_drag_orig, moved = pin_drag_moved;
+    pin_drag = -1;
+    if (moved) save_pin_order();
+    else pin_click(orig);
+}
 
 static void draw_taskbar(void) {
     const struct pal *p = &cf.p;
@@ -2193,12 +2242,17 @@ static void draw_taskbar(void) {
         right -= 8;
     }
 
-    npins = 0;
-    char buf[256];
-    snprintf(buf, sizeof buf, "%s", cf.pinned);
-    for (char *sp, *t = strtok_r(buf, ",", &sp); t && npins < N(pins); t = strtok_r(NULL, ",", &sp)) {
-        while (*t == ' ') t++;
-        if (*t && strlen(t) < sizeof pins[0]) snprintf(pins[npins++], sizeof pins[0], "%s", t);
+    /* Parse the pin list only when the registry value changed, so a drag in
+     * progress keeps its working order. */
+    if (strcmp(cf.pinned, pins_src)) {
+        npins = 0;
+        char buf[256];
+        snprintf(buf, sizeof buf, "%s", cf.pinned);
+        for (char *sp, *t = strtok_r(buf, ",", &sp); t && npins < N(pins); t = strtok_r(NULL, ",", &sp)) {
+            while (*t == ' ') t++;
+            if (*t && strlen(t) < sizeof pins[0]) snprintf(pins[npins++], sizeof pins[0], "%s", t);
+        }
+        snprintf(pins_src, sizeof pins_src, "%s", cf.pinned);
     }
 
     struct win *act = active_win();
@@ -2213,6 +2267,7 @@ static void draw_taskbar(void) {
         int showtxt = cf.labels || !has_ic;
         int bw = showtxt ? gfx_text_width(disp, 1) + 22 + iw : 36;
         if (x + bw > right) break;
+        pin_geo_x[i] = x; pin_geo_w[i] = bw;
         int hov = hover_in(x, y + 6, bw, BAR_H - 12);
         if (w || hov) {
             uint32_t bg = w ? (w == act ? p->sel : p->titleoff) : p->win_alt;
@@ -2408,6 +2463,64 @@ static const struct { const char *icon, *label; int kind; } desk_shortcuts[] = {
     { "texteditor", "Text Editor", 0 },
 };
 
+/* App shortcut tiles can be dragged anywhere on the desktop; the position is
+ * saved in the registry (Desktop/ShortcutPos/<icon>) and reloaded on start. */
+static int sc_pos_x[8], sc_pos_y[8], sc_pos_set[8], sc_loaded;
+static int sc_drag = -1, sc_drag_moved, sc_drag_ox, sc_drag_oy, sc_drag_sx, sc_drag_sy;
+
+static void sc_load(void) {
+    if (sc_loaded) return;
+    sc_loaded = 1;
+    for (int i = 0; i < (int)N(desk_shortcuts); i++) {
+        char key[160];
+        snprintf(key, sizeof key, "Desktop/ShortcutPos/%s", desk_shortcuts[i].icon);
+        int x, y;
+        if (sscanf(reg_get(HIVE_USER, key, ""), "%d,%d", &x, &y) == 2) {
+            sc_pos_x[i] = x; sc_pos_y[i] = y; sc_pos_set[i] = 1;
+        }
+    }
+}
+
+static void sc_drag_begin(int idx, int x, int y) {
+    if (idx < 0 || idx >= (int)N(desk_shortcuts)) return;
+    sc_drag = idx;
+    sc_drag_moved = 0;
+    sc_drag_ox = x - sc_pos_x[idx];
+    sc_drag_oy = y - sc_pos_y[idx];
+    sc_drag_sx = x;
+    sc_drag_sy = y;
+}
+
+static void sc_drag_move(int x, int y) {
+    if (sc_drag < 0 || sc_drag >= (int)N(desk_shortcuts)) return;
+    if (abs(x - sc_drag_sx) + abs(y - sc_drag_sy) > 4) sc_drag_moved = 1;
+    int nx = x - sc_drag_ox, ny = y - sc_drag_oy, W = gfx_width();
+    if (nx < 0) nx = 0;
+    if (nx > W - 96) nx = W - 96;
+    if (ny < desk_y0) ny = desk_y0;
+    if (ny > desk_y1 - 70) ny = desk_y1 - 70;
+    sc_pos_x[sc_drag] = nx;
+    sc_pos_y[sc_drag] = ny;
+}
+
+static void sc_drag_end(void) {
+    int idx = sc_drag;
+    int moved = sc_drag_moved;
+    sc_drag = -1;
+    if (idx < 0 || idx >= (int)N(desk_shortcuts)) return;
+    if (!moved) {
+        if (desk_shortcuts[idx].kind) open_win_arg(desk_shortcuts[idx].kind, NULL);
+        else open_program(desk_shortcuts[idx].icon, NULL);
+        desk_hidden = 0;
+        return;
+    }
+    sc_pos_set[idx] = 1;
+    char key[160], val[32];
+    snprintf(key, sizeof key, "Desktop/ShortcutPos/%s", desk_shortcuts[idx].icon);
+    snprintf(val, sizeof val, "%d,%d", sc_pos_x[idx], sc_pos_y[idx]);
+    if (reg_set(HIVE_USER, key, val) < 0) save_error("the icon position");
+}
+
 /* ================= Desktop folder (~/Desktop): your own icons ================= */
 /* Files and folders in ~/Desktop show as icons. Drag an icon to move it; the
  * position is saved in the registry (Desktop/IconPos/<name>). Click opens it. */
@@ -2559,22 +2672,34 @@ static void draw_desktop_icons(void) {
     draw_desk_files(&cf.p, gfx_width());
     if (!cf.desk_icons) return;
     const struct pal *p = &cf.p;
+    sc_load();
     int ix = 16, iy = desk_y0 + 14;
     int iw = 96, ih = 70, gap = 8;
+    int W = gfx_width();
 
     for (int i = 0; i < N(desk_shortcuts); i++) {
-        if (iy + ih > desk_y1 - 8) {
-            iy = desk_y0 + 14;
-            ix += iw + 12;
+        int px, py;
+        if (sc_pos_set[i]) { px = sc_pos_x[i]; py = sc_pos_y[i]; }
+        else {
+            if (iy + ih > desk_y1 - 8) {
+                iy = desk_y0 + 14;
+                ix += iw + 12;
+            }
+            px = ix; py = iy;
+            iy += ih + gap;
         }
-        int hov = hover_in(ix, iy, iw, ih);
-        gfx_rrect_alpha(ix, iy, iw, ih, 10, hov ? p->sel : p->win, hov ? 205 : 135);
-        gfx_rrect_outline(ix, iy, iw, ih, 10, hov ? cf.acc : p->border);
-        icon_draw(desk_shortcuts[i].icon, ix + (iw - 40) / 2, iy + 6, 40);
+        if (px < 0) px = 0;
+        if (px > W - iw) px = W - iw;
+        if (py < desk_y0) py = desk_y0;
+        if (py > desk_y1 - ih) py = desk_y1 - ih;
+        sc_pos_x[i] = px; sc_pos_y[i] = py;
+        int hov = i == sc_drag || hover_in(px, py, iw, ih);
+        gfx_rrect_alpha(px, py, iw, ih, 10, hov ? p->sel : p->win, i == sc_drag ? 235 : hov ? 205 : 135);
+        gfx_rrect_outline(px, py, iw, ih, 10, hov ? cf.acc : p->border);
+        icon_draw(desk_shortcuts[i].icon, px + (iw - 40) / 2, py + 6, 40);
         int lw = gfx_text_width(desk_shortcuts[i].label, 1);
-        gfx_text(ix + (iw - lw) / 2, iy + 50, desk_shortcuts[i].label, p->winfg, 0, 1, iw - 6);
-        hot_add(ix, iy, iw, ih, A_DESK_ICON, i, 0);
-        iy += ih + gap;
+        gfx_text(px + (iw - lw) / 2, py + 50, desk_shortcuts[i].label, p->winfg, 0, 1, iw - 6);
+        hot_add(px, py, iw, ih, A_DESK_ICON, i, 0);
     }
 }
 
@@ -2873,6 +2998,16 @@ static int on_mouse(const struct gfx_mouse *mev) {
         if (mev->kind == GM_MOVE && (mev->buttons_down & 1)) { desk_drag_move(x, y); return 1; }
         if (mev->kind == GM_RELEASE) { desk_drag_end(); return 1; }
     }
+    /* Taskbar pin drag in progress */
+    if (pin_drag >= 0) {
+        if (mev->kind == GM_MOVE && (mev->buttons_down & 1)) { pin_drag_move(x); return 1; }
+        if (mev->kind == GM_RELEASE) { pin_drag_end(); return 1; }
+    }
+    /* Desktop app shortcut drag in progress */
+    if (sc_drag >= 0) {
+        if (mev->kind == GM_MOVE && (mev->buttons_down & 1)) { sc_drag_move(x, y); return 1; }
+        if (mev->kind == GM_RELEASE) { sc_drag_end(); return 1; }
+    }
 
     if (mev->kind == GM_WHEEL) {
         int d = mev->wheel;
@@ -2963,14 +3098,8 @@ static int on_mouse(const struct gfx_mouse *mev) {
     switch (hh.act) {
     case A_START: start_open = !start_open; ctx_open = 0; if (start_open) { startmenu_open(); menu_win = 0; } break;
     case A_STARTCLOSE: start_open = 0; break;
-    case A_PIN: pin_click(hh.a); break;
-    case A_DESK_ICON:
-        if (hh.a >= 0 && hh.a < N(desk_shortcuts)) {
-            if (desk_shortcuts[hh.a].kind) open_win_arg(desk_shortcuts[hh.a].kind, NULL);
-            else open_program(desk_shortcuts[hh.a].icon, NULL);
-            desk_hidden = 0;
-        }
-        break;
+    case A_PIN: pin_drag_begin(hh.a, x); break;
+    case A_DESK_ICON: sc_drag_begin(hh.a, x, y); break;
     case A_CTX_ITEM: handle_ctx_action(hh.a); break;
     case A_CTX_CLOSE: ctx_open = 0; break;
     case A_TASKWIN: {

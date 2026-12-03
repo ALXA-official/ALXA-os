@@ -76,6 +76,7 @@ static void cat_scan(void) {
     ncat = 0;
     cat_add("settings", "Settings", "settings", WK_SETTINGS);
     cat_add("registry", "Registry", "registry", WK_REGISTRY);
+    cat_add("texteditor", "Text Editor", "texteditor", 0);
     static const char *dirs[] = { "/programs", "/data/programs", NULL };
     for (int d = 0; dirs[d]; d++) {
         DIR *dp = opendir(dirs[d]);
