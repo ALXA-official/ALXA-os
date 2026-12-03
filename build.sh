@@ -213,7 +213,7 @@ cd ..
 # 2) initramfs: our programs only, statically linked (no libraries in the OS)
 gcc -static -O2 -I.. -I../shell -o ../init \
   ../boot.c ../shell.c ../users.c ../line.c ../cmds.c \
-  ../editor.c ../registry.c ../gfx.c ../shell/gui.c ../shell/theme.c ../shell/icons.c ../shell/startmenu.c ../gui_apps.c ../media_apps.c ../imgcodec.c ../cursorfile.c ../extapp.c ../net.c ../session/supervise.c -lcrypt -lm
+  ../editor.c ../registry.c ../gfx.c ../shell/gui.c ../shell/theme.c ../shell/icons.c ../shell/startmenu.c ../gui_apps.c ../media_apps.c ../imgcodec.c ../cursorfile.c ../extapp.c ../net.c ../session/supervise.c ../fatfs.c -lcrypt -lm
 
 # Standalone programs. Each one is its own process, started by the desktop from /programs.
 gcc -static -O2 -I.. -I../shell -I../programs -o texteditor.bin \

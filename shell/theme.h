@@ -27,6 +27,12 @@ struct theme_look {
     int radius;     /* 0..16 */
 };
 
+/* Colours for a theme/accent preview, by index in THEME_LIST / ACCENT_LIST.
+ * Used by the settings preview and the first-run setup. */
+void     theme_palette_at(int idx, struct pal *out);
+uint32_t theme_accent_at(int idx);
+int      theme_accent_count(void);
+
 /* Read Display/Theme, Display/Accent, the Manual hex keys and Display/CornerRadius from the registry. */
 void theme_load(struct theme_look *o);
 

@@ -106,6 +106,9 @@ static int cmd_exit(int argc, char **argv) { (void)argc; (void)argv; want_exit =
 
 static int cmd_desktop(int argc, char **argv) {
     (void)argc; (void)argv;
+    /* Diagnostics: MG_TEST_SETUP renders the first-run setup instead of the
+     * desktop, so its steps can be screenshotted without a fresh install. */
+    if (getenv("MG_TEST_SETUP") && gui_first_start() == 0) return 0;
     if (gui_run() == GUI_LOGOUT) want_exit = 1;
     return 0;
 }

@@ -85,6 +85,18 @@ int theme_lum(uint32_t c) {
     return (int)((((c >> 16) & 255) * 299 + ((c >> 8) & 255) * 587 + (c & 255) * 114) / 1000);
 }
 
+void theme_palette_at(int idx, struct pal *out) {
+    if (idx < 0 || idx >= THEME_COUNT) idx = 0;
+    *out = pals[idx];
+}
+
+uint32_t theme_accent_at(int idx) {
+    if (idx < 0 || idx >= (int)(sizeof accents / sizeof accents[0])) return pals[0].def_acc;
+    return accents[idx];
+}
+
+int theme_accent_count(void) { return (int)(sizeof accents / sizeof accents[0]); }
+
 void theme_load(struct theme_look *o) {
     reg_refresh();
     const char *tname = reg_eff("Display/Theme", "Dark");

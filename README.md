@@ -121,6 +121,29 @@ Or copy it to a USB stick: `sudo dd if=magnesium-os-v.A2.img of=/dev/sdX bs=4M`.
 Both partitions are FAT16, so the image can be edited from any machine by
 mounting partition 1 at its 1 MiB offset (`mount -o offset=1048576`).
 
+## First start
+
+The first boot of a machine with no accounts runs a short graphical setup
+(`gui_first_start()` in `shell/gui.c`), then the normal sign-in screen:
+
+1. **Welcome** - what the setup will ask for.
+2. **Where your files are kept** - reports whether a data partition is mounted
+   on `/data`. If a blank disk is present it offers **Prepare disk**, which
+   writes a fresh FAT16 volume (`fatfs.c`, since the OS ships no `mkfs`), mounts
+   it and points the accounts at it. A disk holding a partition table, FAT or
+   ext2/3/4 volume is never offered, so an installed system cannot be wiped by
+   accident.
+3. **Make it yours** - theme swatches and accent dots, applied live; the small
+   preview shows the title bar and both button styles.
+4. **Administrator account** - the `root` password (8+ characters by default,
+   `Security/MinPasswordLength`).
+5. **Everyday account** - an optional unprivileged user, or Skip.
+
+Storage comes before the accounts on purpose: accounts created after a data
+partition is prepared land in `/data/etc` and `/data/home`, so they survive a
+reboot instead of living in memory. `tests/fatfs-test.c` checks the formatter
+(`gcc -O2 -I. -o /tmp/fatfs-test tests/fatfs-test.c fatfs.c && /tmp/fatfs-test`).
+
 ## First start, accounts and security
 
 1. On the very first boot there are no accounts. Magnesium OS opens a graphical

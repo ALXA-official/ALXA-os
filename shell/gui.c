@@ -28,6 +28,7 @@
 #include <sys/stat.h>
 #include <sys/sysinfo.h>
 #include <sys/statvfs.h>
+#include <sys/mount.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
 #include <sys/reboot.h>
@@ -43,6 +44,7 @@
 #include "net.h"
 #include "registry.h"
 #include "users.h"
+#include "fatfs.h"
 #include "cmds.h"
 #include "shell.h"
 #include "version.h"
@@ -3557,28 +3559,251 @@ static void draw_text_field(int x, int y, int w, const char *label, const char *
     }
 }
 
+/* ---------- first-run setup ---------- */
+
+/* Steps of the wizard. Storage comes before the accounts so that the accounts
+ * are created in /data once a data partition has been prepared, rather than in
+ * memory and then lost at reboot. */
+enum { S_WELCOME, S_STORE, S_LOOK, S_ADMIN, S_USER, S_STEPS };
+
+static const char *setup_titles[S_STEPS] = {
+    "First start setup",
+    "Where your files are kept",
+    "Make it yours",
+    "Administrator account",
+    "Everyday account",
+};
+
+/* Find a disk that can safely become the data volume: partition 2 of a
+ * partitioned disk, or a whole disk without a partition table. A disk that
+ * already holds a partition table is never reformatted as a whole, because that
+ * would destroy its boot partition. */
+static int setup_pick_disk(char *out, size_t outn, char *why, size_t whyn) {
+    static const struct { const char *disk, *part; } cands[] = {
+        { "/dev/vda", "/dev/vda2" }, { "/dev/sda", "/dev/sda2" },
+        { "/dev/vdb", "/dev/vdb2" }, { "/dev/nvme0n1", "/dev/nvme0n1p2" },
+    };
+    for (size_t i = 0; i < sizeof cands / sizeof cands[0]; i++) {
+        if (access(cands[i].part, F_OK) == 0) {
+            if (fatfs_is_fat(cands[i].part)) continue;      /* already a volume */
+            snprintf(out, outn, "%s", cands[i].part);
+            return 1;
+        }
+        if (access(cands[i].disk, F_OK) != 0) continue;
+        if (fatfs_is_partitioned(cands[i].disk)) {
+            snprintf(why, whyn, "%s has partitions but no data volume.", cands[i].disk);
+            continue;
+        }
+        if (fatfs_looks_used(cands[i].disk)) {
+            snprintf(why, whyn, "%s already holds data that will not be touched.", cands[i].disk);
+            continue;
+        }
+        snprintf(out, outn, "%s", cands[i].disk);
+        return 1;
+    }
+    if (!why[0]) snprintf(why, whyn, "No second disk was found.");
+    return 0;
+}
+
+/* Mount a freshly formatted volume on /data and point the accounts at it. */
+static int setup_use_data(const char *dev, char *err, size_t errn) {
+    mkdir("/data", 0755);
+    if (mount(dev, "/data", "vfat", MS_NOATIME | MS_NODEV, NULL) != 0) {
+        snprintf(err, errn, "Formatted %s but could not mount it: %s.", dev, strerror(errno));
+        return -1;
+    }
+    mkdir("/data/etc", 0755);
+    mkdir("/data/home", 0755);
+    mkdir("/data/bin", 0755);
+    mkdir("/data/programs", 0755);
+    /* users_autodetect_dir() only switches to /data once the passwd file exists. */
+    char pw[256];
+    snprintf(pw, sizeof pw, "/data/etc/passwd");
+    int fd = open(pw, O_CREAT | O_WRONLY, 0644);
+    if (fd >= 0) close(fd);
+    users_autodetect_dir();
+    return 0;
+}
+
+/* Draw a few short lines of text; the font does not wrap by itself. */
+static void setup_lines(int x, int y, int maxw, const char *const *lines, int n,
+                        uint32_t fg, int lh) {
+    for (int i = 0; i < n; i++)
+        gfx_text(x, y + i * lh, lines[i], fg, 0, 1, maxw);
+}
+
+/* Split a sentence into two lines at a space, for the wrapped message blocks. */
+static void setup_split(const char *text, char *a, size_t an, char *b, size_t bn) {
+    b[0] = 0;
+    size_t n = strlen(text);
+    if (n < an) { snprintf(a, an, "%s", text); return; }
+    size_t cut = an - 1;
+    while (cut > 0 && text[cut] != ' ') cut--;
+    if (cut == 0) cut = an - 1;
+    snprintf(a, an, "%.*s", (int)cut, text);
+    snprintf(b, bn, "%s", text + cut + (text[cut] == ' ' ? 1 : 0));
+}
+
+static int setup_panel_h(int step) {
+    switch (step) {
+    case S_WELCOME: return 268;
+    case S_ADMIN:   return 300;
+    case S_USER:    return 350;
+    case S_LOOK:    return 470;
+    default:        return 322;
+    }
+}
+
+static int setup_panel_w(int step) {
+    return step == S_LOOK ? 540 : 440;
+}
+
+/* Theme swatches, accent dots and a small preview of the chosen look. */
+static void setup_draw_look(int cx, int cy, int cw, int tsel, int asel) {
+    const struct pal *p = &cf.p;
+    int cols = 2, cellw = (cw - 48 - 12) / cols, cellh = 32;
+
+    gfx_text(cx + 24, cy + 50, "Theme", p->muted, 1, 1, cw - 48);
+    for (int i = 0; i < THEME_COUNT; i++) {
+        int col = i % cols, row = i / cols;
+        int bx = cx + 24 + col * (cellw + 12), by = cy + 68 + row * (cellh + 6);
+        struct pal tp;
+        theme_palette_at(i, &tp);
+        int sel = (i == tsel), hov = hover_in(bx, by, cellw, cellh);
+        gfx_rrect_alpha(bx, by, cellw, cellh, 6, tp.win, sel ? 255 : 220);
+        gfx_rrect(bx + 6, by + 6, 26, cellh - 12, 4, tp.desk_bot);
+        gfx_rect(bx + 6, by + 6, 26, 6, tp.def_acc);
+        char name[32];
+        opt_get(THEME_LIST, i, name, sizeof name);
+        uint32_t fg = theme_lum(tp.win) > 140 ? 0x14181E : 0xF2F5F8;
+        gfx_text(bx + 40, by + (cellh - 16) / 2, name, sel ? cf.acc : fg, sel, 1, cellw - 48);
+        if (hov && !sel) gfx_rrect_outline(bx, by, cellw, cellh, 6, p->border);
+        if (sel) gfx_rrect_outline(bx - 1, by - 1, cellw + 2, cellh + 2, 7, cf.acc);
+        hot_add(bx, by, cellw, cellh, 103, i, 0);
+    }
+
+    int ay = cy + 68 + 5 * (cellh + 6) + 8;
+    gfx_text(cx + 24, ay, "Accent", p->muted, 1, 1, cw - 48);
+    int nacc = theme_accent_count();
+    for (int i = 0; i < nacc; i++) {
+        int dx = cx + 24 + i * 30;
+        uint32_t c = theme_accent_at(i);
+        int sel = (i == asel), hov = hover_in(dx, ay + 18, 24, 24);
+        gfx_rrect(dx, ay + 18, 24, 24, 6, c);
+        gfx_rrect_sheen(dx + 1, ay + 19, 22, 22, 5, 11, 0xFFFFFF, 70);
+        gfx_rrect_outline(dx, ay + 18, 24, 24, 6, sel ? p->winfg : p->border);
+        if (sel) gfx_rrect_outline(dx - 2, ay + 16, 28, 28, 8, cf.acc);
+        (void)hov;
+        hot_add(dx, ay + 18, 24, 24, 104, i, 0);
+    }
+
+    /* Preview: a title bar, a glass body and both button styles. */
+    int py = ay + 52, pw_ = cw - 48;
+    gfx_rrect_alpha(cx + 24, py, pw_, 64, 8, p->win, 225);
+    gfx_rrect_alpha(cx + 24, py, pw_, 20, 8, cf.acc, 215);
+    gfx_rrect_sheen(cx + 25, py + 1, pw_ - 2, 18, 7, 10, 0xFFFFFF, 50);
+    gfx_text(cx + 34, py + 3, "Preview", cf.accfg, 1, 1, pw_ - 20);
+    gfx_rrect_alpha(cx + 34, py + 30, 120, 24, 4, cf.acc, 235);
+    gfx_rrect_sheen(cx + 35, py + 31, 118, 22, 3, 13, 0xFFFFFF, 90);
+    gfx_text(cx + 34 + 52, py + 34, "OK", cf.accfg, 1, 1, 110);
+    gfx_rrect_alpha(cx + 168, py + 30, 120, 24, 4, 0xC9CDD3, 255);
+    gfx_rrect_sheen(cx + 169, py + 31, 118, 22, 3, 13, 0xFFFFFF, 90);
+    gfx_text(cx + 168 + 34, py + 34, "Cancel", 0x1A1D22, 1, 1, 110);
+}
+
 int gui_first_start(void) {
     if (gfx_open(0, 0) < 0) return -1;
     gfx_get_cursor(&hover_x, &hover_y);
 
     int step = 0;
-    char ubuf[64] = "", pw1[128] = "", pw2[128] = "", err[140] = "";
+    char ubuf[64] = "", pw1[128] = "", pw2[128] = "", err[140] = "", note[220] = "";
     int ulen = 0, ucur = 0, l1 = 0, c1 = 0, l2 = 0, c2 = 0, focus = 0;
+    int tsel = cf.theme_idx;
+    int asel = opt_index(ACCENT_LIST, reg_eff("Display/Accent", "Holo"));
+    if (asel < 0) asel = 0;
+    char dev[64] = "", why[160] = "";
+    int can_prep = 0, store_fresh = 1;
+
     int minlen = atoi(reg_get(HIVE_SYSTEM, "Security/MinPasswordLength", "8"));
     if (minlen < 4) minlen = 4;
+
+    const char *jump = getenv("MG_TEST_STEP");        /* diagnostics: draw one step */
+    if (jump && jump[0]) {
+        step = atoi(jump);
+        if (step < 0 || step >= S_STEPS) step = 0;
+    }
 
     for (;;) {
         int W = gfx_width(), H = gfx_height();
         nhots = 0; cur_wid = 0;
-        draw_auth_backdrop("First start setup");
+
+        if (step == S_STORE && store_fresh) {
+            can_prep = setup_pick_disk(dev, sizeof dev, why, sizeof why);
+            store_fresh = 0;
+        }
+
+        draw_auth_backdrop(setup_titles[step]);
         const struct pal *p = &cf.p;
 
-        int cw = 440, ch = step == 0 ? 290 : 350;
+        int cw = setup_panel_w(step), ch = setup_panel_h(step);
+        if (cw > W - 40) cw = W - 40;
+        if (ch > H - 40) ch = H - 40;
         int cx = (W - cw) / 2, cy = (H - ch) / 2;
         gfx_shadow(cx, cy, cw, ch, 12);
         gfx_glass_panel(cx, cy, cw, ch, 12, p->win, 200, 6, cf.acc, 24);
 
-        if (step == 0) {
+        if (step == S_WELCOME) {
+            gfx_text(cx + 24, cy + 24, "Welcome to " OS_NAME, p->winfg, 1, 1, cw - 48);
+            gfx_text(cx + 24, cy + 46, OS_VERSION_LONG, cf.acc, 1, 1, cw - 48);
+            static const char *const intro[] = {
+                "It takes about a minute. You will choose where",
+                "your files are kept, pick a look, and create",
+                "your accounts.",
+            };
+            static const char *const later[] = {
+                "Everything can be changed later in Settings.",
+            };
+            setup_lines(cx + 24, cy + 78, cw - 48, intro, N(intro), p->winfg, 20);
+            setup_lines(cx + 24, cy + 152, cw - 48, later, N(later), p->muted, 20);
+            draw_button(cx + cw - 134, cy + ch - 46, 110, 30, "Continue", cf.accfg, cf.acc, 101, 0, 0);
+        } else if (step == S_STORE) {
+            gfx_text(cx + 24, cy + 24, "Where your files are kept", p->winfg, 1, 1, cw - 48);
+            if (fatfs_data_ready()) {
+                long long bytes = fatfs_data_bytes();
+                char human[48];
+                if (bytes >= (1LL << 30)) snprintf(human, sizeof human, "%.1f GB free for your files.", bytes / 1073741824.0);
+                else if (bytes > 0) snprintf(human, sizeof human, "%lld MB free for your files.", bytes / (1 << 20));
+                else snprintf(human, sizeof human, "Ready for your files.");
+                const char *lines[3] = { "A data partition is ready at /data.", human,
+                                         "Accounts and settings stay across restarts." };
+                gfx_text(cx + 24, cy + 52, "Files will be kept.", p->ok, 1, 1, cw - 48);
+                setup_lines(cx + 24, cy + 78, cw - 48, lines, 3, p->winfg, 20);
+            } else if (can_prep) {
+                char l2[64];
+                snprintf(l2, sizeof l2, "%s is empty.", dev);
+                const char *lines[3] = { l2, "It can hold your accounts and files.",
+                                         "Preparing it erases that disk." };
+                gfx_text(cx + 24, cy + 52, "No data partition found.", p->bad, 1, 1, cw - 48);
+                setup_lines(cx + 24, cy + 78, cw - 48, lines, 3, p->winfg, 20);
+                draw_button(cx + 24, cy + ch - 46, 150, 30, "Prepare disk", cf.accfg, cf.acc, 105, 0, 0);
+            } else {
+                char w1[64], w2[64];
+                size_t fit = (size_t)((cw - 48) / 8);       /* characters per line */
+                if (fit > sizeof w1) fit = sizeof w1;
+                setup_split(why[0] ? why : "No second disk was found.", w1, fit, w2, sizeof w2);
+                const char *lines[4] = { w1, w2,
+                                         "This session runs from the live medium, so",
+                                         "accounts and files are lost at restart." };
+                gfx_text(cx + 24, cy + 52, "No data partition.", p->bad, 1, 1, cw - 48);
+                setup_lines(cx + 24, cy + 78, cw - 48, lines, 4, p->winfg, 20);
+            }
+            if (note[0]) gfx_textf(cx + 24, cy + ch - 84, cf.acc, 0, 1, cw - 48, "%s", note);
+            draw_button(cx + cw - 100, cy + ch - 46, 76, 30, "Next", cf.accfg, cf.acc, 101, 0, 0);
+        } else if (step == S_LOOK) {
+            gfx_text(cx + 24, cy + 22, "Make it yours", p->winfg, 1, 1, cw - 48);
+            setup_draw_look(cx, cy, cw, tsel, asel);
+            draw_button(cx + cw - 100, cy + ch - 46, 76, 30, "Next", cf.accfg, cf.acc, 101, 0, 0);
+        } else if (step == S_ADMIN) {
             gfx_text(cx + 24, cy + 20, "Create Administrator Account", p->winfg, 1, 1, cw - 48);
             gfx_textf(cx + 24, cy + 42, p->muted, 0, 1, cw - 48,
                       "Set the 'root' password (%d+ characters).", minlen);
@@ -3609,7 +3834,7 @@ int gui_first_start(void) {
         int k = gfx_poll_event(500, -1, NULL, &mev);
         if (k == GK_TIMEOUT) continue;
 
-        int submit = 0, skip = 0;
+        int submit = 0, back = 0, fin = 0;
         if (k == GK_MOUSE) {
             hover_x = mev.x; hover_y = mev.y;
             if (mev.kind == GM_PRESS && mev.btn == 0) {
@@ -3617,33 +3842,73 @@ int gui_first_start(void) {
                 if (h) {
                     if (h->act == 100) focus = h->a;
                     else if (h->act == 101) submit = 1;
-                    else if (h->act == 102) skip = 1;
+                    else if (h->act == 102) back = 1;
+                    else if (h->act == 103 && h->a >= 0 && h->a < THEME_COUNT) {
+                        tsel = h->a;
+                        char nm[32];
+                        opt_get(THEME_LIST, tsel, nm, sizeof nm);
+                        reg_set(HIVE_USER, "Display/Theme", nm);
+                        load_cfg();
+                    } else if (h->act == 104) {
+                        asel = h->a;
+                        char nm[32];
+                        opt_get(ACCENT_LIST, asel, nm, sizeof nm);
+                        reg_set(HIVE_USER, "Display/Accent", nm);
+                        load_cfg();
+                    } else if (h->act == 105) {
+                        char e2[160];
+                        note[0] = 0;
+                        if (fatfs_format_fat16(dev, e2, sizeof e2) == 0) {
+                            if (setup_use_data(dev, e2, sizeof e2) == 0)
+                                snprintf(note, sizeof note, "%s is ready. Your files will be kept.", dev);
+                            else snprintf(note, sizeof note, "%s", e2);
+                        } else snprintf(note, sizeof note, "%s", e2);
+                        store_fresh = 1;
+                    }
                 }
             }
             continue;
         }
-        if (k == 9 || k == GK_DOWN) { focus = (focus + 1) % (step == 0 ? 2 : 3); continue; }
-        if (k == GK_STAB || k == GK_UP) { focus = (focus + (step == 0 ? 1 : 2)) % (step == 0 ? 2 : 3); continue; }
-        if (k == 13) {
-            if (step == 0 && focus == 0) { focus = 1; continue; }
-            if (step == 1 && focus == 0 && !ubuf[0]) skip = 1;
-            else if (step == 1 && focus < 2) { focus++; continue; }
-            else submit = 1;
-        } else {
-            err[0] = 0;
-            if (step == 0) {
-                if (focus == 0) edit_buf_key(pw1, sizeof pw1, &l1, &c1, k);
-                else edit_buf_key(pw2, sizeof pw2, &l2, &c2, k);
+
+        /* Keyboard. */
+        if (k == 27) { if (step > 0) { step--; err[0] = 0; focus = 0; } continue; }
+        if (step == S_ADMIN || step == S_USER) {
+            int nf = step == S_ADMIN ? 2 : 3;
+            if (k == 9 || k == GK_DOWN) { focus = (focus + 1) % nf; continue; }
+            if (k == GK_STAB || k == GK_UP) { focus = (focus + nf - 1) % nf; continue; }
+            if (k == 13) {
+                if (step == S_USER && focus == 0 && !ubuf[0]) { fin = 1; continue; }
+                if (focus < nf - 1) { focus++; continue; }
+                submit = 1;
             } else {
-                if (focus == 0) edit_buf_key(ubuf, sizeof ubuf, &ulen, &ucur, k);
-                else if (focus == 1) edit_buf_key(pw1, sizeof pw1, &l1, &c1, k);
-                else edit_buf_key(pw2, sizeof pw2, &l2, &c2, k);
+                err[0] = 0;
+                if (step == S_ADMIN) {
+                    if (focus == 0) edit_buf_key(pw1, sizeof pw1, &l1, &c1, k);
+                    else edit_buf_key(pw2, sizeof pw2, &l2, &c2, k);
+                } else {
+                    if (focus == 0) edit_buf_key(ubuf, sizeof ubuf, &ulen, &ucur, k);
+                    else if (focus == 1) edit_buf_key(pw1, sizeof pw1, &l1, &c1, k);
+                    else edit_buf_key(pw2, sizeof pw2, &l2, &c2, k);
+                }
+            }
+        } else {
+            if (k == 13 || k == ' ') submit = 1;
+            else if (step == S_LOOK && (k == GK_LEFT || k == GK_RIGHT)) {
+                tsel = (tsel + (k == GK_RIGHT ? 1 : THEME_COUNT - 1)) % THEME_COUNT;
+                char nm[32];
+                opt_get(THEME_LIST, tsel, nm, sizeof nm);
+                reg_set(HIVE_USER, "Display/Theme", nm);
+                load_cfg();
             }
         }
 
-        if (skip && step == 1) { users_save(); break; }
+        if (fin) break;
+        if (back) {
+            if (step > 0) { step--; err[0] = 0; focus = 0; }
+            continue;
+        }
         if (submit) {
-            if (step == 0) {
+            if (step == S_ADMIN) {
                 if (l1 < minlen) { snprintf(err, sizeof err, "Password must be at least %d characters.", minlen); continue; }
                 if (strcmp(pw1, pw2) != 0) { snprintf(err, sizeof err, "Passwords do not match."); continue; }
                 char home[96];
@@ -3651,8 +3916,8 @@ int gui_first_start(void) {
                 if (user_add("root", pw1, 0, 0, home) < 0) { snprintf(err, sizeof err, "Could not create root."); continue; }
                 user_make_home(home, 0, 0);
                 memset(pw1, 0, sizeof pw1); memset(pw2, 0, sizeof pw2);
-                l1 = c1 = l2 = c2 = 0; err[0] = 0; step = 1; focus = 0;
-            } else {
+                l1 = c1 = l2 = c2 = 0; err[0] = 0; step = S_USER; focus = 0;
+            } else if (step == S_USER) {
                 if (!ubuf[0]) { users_save(); break; }
                 if (!user_valid_name(ubuf) || !strcmp(ubuf, "root")) {
                     snprintf(err, sizeof err, "Use lowercase letters, digits, - or _.");
@@ -3666,6 +3931,10 @@ int gui_first_start(void) {
                 if (user_add(ubuf, pw1, uid, uid, home) == 0) user_make_home(home, uid, uid);
                 users_save();
                 break;
+            } else {
+                step++;
+                err[0] = 0;
+                focus = 0;
             }
         }
     }
