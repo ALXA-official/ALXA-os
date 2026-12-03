@@ -13,8 +13,8 @@ desktop environment, no shared libraries, no distribution bloat.
 New in v.A2: **VaporGlass** frosted-glass desktop with smooth anti-aliased
 fonts, 8 themes + 8 accents + 6 wallpapers, granular manual customization
 (`mg.conf`), TCP/IP networking (DHCP/DNS/ping/HTTP), broad hardware driver
-support, and built-in apps in `/programs` (Files, Notes, Calculator, Canvas,
-System Monitor, Network Center, Mg Mines).
+support, a full-screen Start menu with folders, and a Text Editor. The desktop
+ships Settings, Registry and the Text Editor.
 
 ## Graphics architecture (Basic Display + Native GPU Drivers)
 
@@ -140,8 +140,8 @@ Logging in on a graphical screen opens the Magnesium pixel desktop automatically
   glass, metrics), Network, Drivers, Taskbar, Date & time, Apps, Accounts,
   Storage, Security, Terminal, and Advanced.
 - **Registry Editor:** browse, add, edit and delete every stored value.
-- **Desktop icons:** shortcuts to every `/programs` app, plus a right-click
-  context menu (open `/programs`, next theme, toggle glass, edit `mg.conf`).
+- **Desktop icons:** shortcuts to Settings, Registry and Text Editor, plus a
+  right-click context menu (next theme, toggle glass, edit `mg.conf`).
 
 Keys: `Ctrl+G` (`F1`) Start, `Ctrl+N` (`F6`) next window, `F4` close window,
 `F7` show desktop, `F10` window menu, `Ctrl+Q` exit to full-screen console.
@@ -177,8 +177,6 @@ DNS work out of the box.
     fetch http://HOST/PATH  HTTP/1.1 client; prints page text
     netstat                 interfaces + routes + DNS
 
-The **Network Center** app (desktop, `/programs/netcenter`) does the same in a
-window: DHCP Auto, Ping Gateway/DNS, and a built-in HTTP web reader.
 **Settings > Network** shows live interface status and lets you switch between
 DHCP and manual static configuration.
 
@@ -194,22 +192,12 @@ evdev/USB-HID input stack.
 **Settings > Drivers** shows the same scan graphically, including the active
 GPU driver (or the Basic Display `simpledrm` fallback).
 
-## Built-in apps (/programs)
+## Built-in apps
 
-Seven standalone apps are compiled from `programs/` into `/programs` at build
-time. They run by name from any shell (`PATH` includes `/programs`), appear as
-desktop icons and Start-menu tiles, and open native VaporGlass windows when
-launched from the desktop (or run in console mode with `--cli`):
-
-| App | What it does |
-|---|---|
-| `files` | File manager: Places sidebar, navigate, create files/folders |
-| `notes` | Text editor with line numbers (great for editing `mg.conf`) |
-| `calc` | Calculator (`calc 2+2` in console, interactive `calc --cli`) |
-| `canvas` | Drawing pad: pen/line/rect/circle/fill, colors, save as PPM |
-| `sysmon` | System & driver monitor: CPU/RAM, processes, hardware scan |
-| `netcenter` | Network Center + HTTP web reader |
-| `mines` | Mg Mines: the classic minesweeper game, Magnesium style |
+The desktop ships three apps: **Settings**, **Registry** and **Text Editor**
+(a windowed editor with mouse selection, Ctrl+S/O/N, and atomic saves). Other
+desktop apps were removed for now. `/programs` is empty in the image; add
+static binaries there (see below).
 
 ## The shell
 
@@ -232,7 +220,6 @@ Any executable in `/programs`, `/bin`, `/usr/bin`, `/usr/local/bin`, `/sbin`,
 `/data/programs` or `/data/bin` runs by its name:
 
 - **At build time:** put it in `overlay/bin/`; everything in `overlay/` is copied into the OS.
-  Built-in desktop apps live in `programs/` and become `/programs/*`.
 - **While running (root only):** `install ./myapp` copies it to `/data/programs` (saved)
   or `/programs` (RAM only, when no disk is attached).
 

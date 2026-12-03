@@ -45,14 +45,13 @@ jobs:
           cat boot-gpu.log
           grep -q "Magnesium OS.*GPU-KMS.*driver=virtio_gpu" boot-gpu.log
 
-      - name: Networking + /programs test (NIC, DHCP, DNS, built-in apps)
+      - name: Networking test (NIC, DHCP, DNS)
         run: |
           chmod +x tests/net-test.sh
           ./tests/net-test.sh
           cat boot-net.log
           grep -q "virtio_net" boot-net.log
           grep -q "10.0.2.15" boot-net.log
-          grep -q "netcenter" boot-net.log
 
       - name: Full system test (accounts, permissions, saving to disk)
         continue-on-error: true
