@@ -153,9 +153,22 @@ Rufus in **DD image mode** (or with Win32DiskImager); `dd` on Linux and macOS
 works the same way. This erases the stick. The stick then boots on BIOS and
 UEFI machines alike.
 
-Do not let a partitioning tool "initialise" the image, and do not point Windows
-imaging tools at it: both partitions are FAT16 and the bootloader lives in the
-MBR gap between sector 1 and sector 2047.
+## Running the image on Debian
+
+    sudo apt install qemu-system-x86
+
+    qemu-system-x86_64 -enable-kvm -cpu host -smp 2 -m 512M \
+      -drive file=magnesium-os-v.A2.img,if=virtio,format=raw \
+      -vga std -usb -device usb-tablet \
+      -nic user,model=virtio-net-pci \
+      -serial stdio
+
+It is a disk, not a disc: no `-cdrom`. The window is the screen and `-serial
+stdio` puts the boot messages in the terminal. Without KVM permission (join the
+`kvm` group, or run as a user in it) drop `-enable-kvm -cpu host`. For a headless
+host use `-vnc :1` instead of `-vga std`, and `-bios /usr/share/OVMF/OVMF_CODE.fd`
+(from `ovmf`) to boot UEFI instead of BIOS. `-snapshot` boots without writing to
+the file.
 
 ## First start
 
