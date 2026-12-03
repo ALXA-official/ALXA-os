@@ -48,18 +48,10 @@ int apps_kind_from_name(const char *name, const char **sym_out, const char **lab
     const char *b = strrchr(name, '/');
     if (b) name = b + 1;
     static const struct { const char *cmd; int kind; const char *sym, *label; } map[] = {
-        { "files",     WK_FILES,     "Fl", "Files" },
-        { "programs",  WK_FILES,     "Pr", "Programs" },
-        { "notes",     WK_NOTES,     "Nt", "Notes" },
-        { "calc",      WK_CALC,      "Ca", "Calculator" },
-        { "canvas",    WK_CANVAS,    "Cv", "Canvas" },
-        { "paint",     WK_CANVAS,    "Cv", "Canvas" },
-        { "sysmon",    WK_SYSMON,    "Sm", "System Monitor" },
-        { "netcenter", WK_NETCENTER, "Nc", "Network Center" },
-        { "mines",     WK_MINES,     "Gm", "Mg Mines" },
-        { "imgview",   WK_IMGVIEW,   "Pv", "Picture Viewer" },
-        { "videoview", WK_VIDEO,     "Vp", "Video Player" },
-        { "browser",   WK_BROWSER,   "Wb", "Web Browser" },
+        /* Only the essentials ship as desktop apps. */
+        { "settings",   WK_SETTINGS, "St", "Settings" },
+        { "registry",   WK_REGISTRY, "Rg", "Registry" },
+        { "texteditor", WK_TEXTEDIT, "Te", "Text Editor" },
     };
     for (int i = 0; i < N(map); i++) {
         if (!strcasecmp(name, map[i].cmd)) {
@@ -171,7 +163,7 @@ static void files_open_selected(void) {
         return;
     }
     /* Open regular files in Notes */
-    ui_open_app(WK_NOTES, full);
+    ui_open_app(WK_TEXTEDIT, full);
 }
 
 static void files_draw(const struct ui_theme *t, int x, int y, int cw, int ch) {

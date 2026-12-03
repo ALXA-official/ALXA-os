@@ -63,8 +63,6 @@ vm_cmd "dns example.com"
 
 # Built-in apps in /programs: listed by ls and runnable by name.
 vm_cmd "ls /programs"
-vm_cmd "calc 2+2"
-vm_cmd "sysmon --cli"
 
 vm_send exit
 vm_stop
@@ -72,8 +70,6 @@ vm_stop
 check "virtio_net"      "virtio-net NIC driver detected"
 check "10.0.2.15"       "DHCP lease acquired (10.0.2.15)"
 check "example.com"     "DNS resolver answered"
-check "netcenter"       "/programs/netcenter present"
-check "mines"           "/programs/mines present"
 
 echo "failures: $fails"
 rm -f test-net-disk.img

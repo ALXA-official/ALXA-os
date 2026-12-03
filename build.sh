@@ -218,15 +218,9 @@ gcc -static -O2 -I.. -I../shell -o ../init \
 rm -rf rootfs && mkdir rootfs
 cp ../init rootfs/init
 chmod 755 rootfs/init
-# Built-in desktop apps: each programs/<name>.c becomes /programs/<name>.
-# They are statically linked too (Magnesium OS has no libraries), run by name
-# from any shell (PATH includes /programs), and open native VaporGlass desktop
-# windows when launched from inside the graphical desktop.
+# /programs is where commands live (PATH includes it). The OS ships no
+# built-in programs apart from the desktop's own apps; add static binaries here.
 mkdir -p rootfs/programs
-for app in files notes calc canvas sysmon netcenter mines imgview videoview browser extcalc; do
-  gcc -static -O2 -o "rootfs/programs/$app" "../programs/$app.c"
-  chmod 755 "rootfs/programs/$app"
-done
 # /sbin/passwd is the same program; it is setuid root so users can change their
 # own password (it refuses to do anything else when run setuid).
 mkdir -p rootfs/sbin

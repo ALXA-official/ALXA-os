@@ -838,24 +838,12 @@ static void scan_apps(void) {
     }
 }
 
+/* Runs a command name from the desktop. There is no terminal app in this build,
+ * so names that are not desktop apps are refused. */
 void ui_run_terminal_cmd(const char *cmd) {
     int wk = apps_kind_from_name(cmd, NULL, NULL);
     if (wk > 0) { open_win(wk); return; }
-    struct win *tw = open_win(WK_TERMINAL);
-    if (tw && term.pty_fd >= 0) {
-        ssize_t w1 = write(term.pty_fd, cmd, strlen(cmd));
-        ssize_t w2 = write(term.pty_fd, "\r", 1);
-        (void)w1; (void)w2;
-        return;
-    }
-    gfx_suspend();
-    printf("\r\n");
-    shell_exec_line(cmd);
-    fputs("\nPress Enter to return to the desktop...", stdout);
-    fflush(stdout);
-    char c;
-    while (read(0, &c, 1) == 1 && c != '\n') ;
-    gfx_resume();
+    toast("No app can run %s", cmd);
 }
 
 /* ================= Dialogs ================= */
@@ -946,7 +934,7 @@ enum {
 enum {
     B_REBOOT, B_HALT, B_LOGOUT, B_SETTIME, B_PASSWD, B_REGEDIT, B_RESET,
     B_EDIT_USERCONF, B_EDIT_SYSCONF, B_RELOAD_CONF, B_CLEAR_MANUAL,
-    B_NET_DHCP, B_NET_APPLY, B_NET_CENTER, B_OPEN_SYSMON
+    B_NET_DHCP, B_NET_APPLY
 };
 
 struct row { int kind; const char *label, *sub, *key, *opts, *def; int sys, id; };
@@ -994,7 +982,7 @@ static const struct row r_manual[] = {
     CHO("Glass opacity (%)", "Panel translucency from 45% to 100%", "Display/GlassOpacity", "45|52|58|66|72|78|86|94|100", "66"),
     CHO("Backdrop blur", "2-pass frosted blur strength behind windows", "Display/GlassBlur", BLUR_LIST, "Medium"),
     CHO("Corner radius", "Window & control rounding in pixels", "Display/CornerRadius", "0|4|8|10|14", "10"),
-    TOG("Desktop shortcut icons", "Show Programs, Notes, Network & Terminal on desktop", "Desktop/Icons", "1"),
+    TOG("Desktop shortcut icons", "Show Settings, Registry & Text Editor on desktop", "Desktop/Icons", "1"),
     HEAD("Manual Hex Color Overrides (#RRGGBB)"),
     { R_TEXT, "Custom accent (#RRGGBB)", "Overrides theme accent (e.g. #00E5FF, empty = default)", "Manual/AccentHex", 0, "", 0, 0 },
     { R_TEXT, "Custom wallpaper top (#RRGGBB)", "Manual top gradient color", "Manual/DeskTopHex", 0, "", 0, 0 },
@@ -1011,7 +999,6 @@ static const struct row r_network[] = {
     HEAD("Status"),
     INFO("Adapter & driver", "Detected Ethernet/VirtIO/USB NIC", I_NET_ADAPTER),
     INFO("IPv4 & routing", "Current IP, gateway, and DNS server", I_NET_ADDR),
-    BTN("Open Network Center & Web Reader", "Ping tools & live HTTP page viewer", B_NET_CENTER),
     HEAD("Configuration (DHCP or Manual)"),
     { R_CHOICE, "Address mode", "Automatic DHCP lease or manual static IPv4", "Network/Mode", "DHCP|Manual", "DHCP", 1, 0 },
     BTN("Acquire DHCP lease now", "Send DHCPDISCOVER on primary adapter (root)", B_NET_DHCP),
@@ -1078,7 +1065,6 @@ static const struct row r_terminal[] = {
 static const struct row r_advanced[] = {
     HEAD("Tools"),
     BTN("Open Registry Editor", "View and change every stored value", B_REGEDIT),
-    BTN("Open System & Driver Monitor", "Live CPU, memory, tasks & hardware drivers", B_OPEN_SYSMON),
     HEAD("Reset"),
     BTN("Reset my settings", "Back to defaults; environment variables are kept", B_RESET),
 };
@@ -1108,7 +1094,7 @@ static struct { int page, sel, scroll, hsel, cols; } st = { -1, -1, 0, 0, 2 };
 
 static int cat_nrows(int c) {
     if (cats[c].n == -1) return napps;
-    if (cats[c].n == -2) return n_set_drvs + 1;
+    if (cats[c].n == -2) return n_set_drvs;
     return cats[c].n;
 }
 static void get_row(int c, int i, struct row *r, char *lab, char *sub_buf) {
@@ -1122,13 +1108,7 @@ static void get_row(int c, int i, struct row *r, char *lab, char *sub_buf) {
     }
     memset(r, 0, sizeof *r);
     if (cats[c].n == -2) {
-        if (i == 0) {
-            r->kind = R_BUTTON; r->id = B_OPEN_SYSMON;
-            r->label = "Open System & Driver Monitor";
-            r->sub = "Live graphs, process list, and full hardware table";
-            return;
-        }
-        int di = i - 1;
+        int di = i;
         r->kind = R_DRV;
         snprintf(lab, 64, "[%s] %s", set_drvs[di].category, set_drvs[di].driver);
         snprintf(sub_buf, 128, "%s  (%s)", set_drvs[di].desc, set_drvs[di].slot);
@@ -1343,18 +1323,17 @@ static void row_activate(int ci, int ri, int dir) {
             dlg_open(D_INPUT, P_SET_TIME, "Set date and time", "Enter UTC time as YYYY-MM-DD HH:MM", t);
             break;
         }
-        case B_PASSWD: ui_run_terminal_cmd("passwd"); break;
+        case B_PASSWD: toast("Password changes are made at the console: run passwd there"); break;
         case B_REGEDIT: open_win(WK_REGISTRY); break;
-        case B_OPEN_SYSMON: open_win(WK_SYSMON); break;
         case B_EDIT_USERCONF: {
             char p[200];
-            open_win_arg(WK_NOTES, mg_conf_user_path(p, sizeof p));
+            open_win_arg(WK_TEXTEDIT, mg_conf_user_path(p, sizeof p));
             break;
         }
         case B_EDIT_SYSCONF: {
             char p[200];
             mg_conf_ensure_template();
-            open_win_arg(WK_NOTES, mg_conf_sys_path(p, sizeof p));
+            open_win_arg(WK_TEXTEDIT, mg_conf_sys_path(p, sizeof p));
             break;
         }
         case B_RELOAD_CONF: {
@@ -1384,7 +1363,6 @@ static void row_activate(int ci, int ri, int dir) {
             else toast("%s", msg);
             break;
         }
-        case B_NET_CENTER: open_win(WK_NETCENTER); break;
         }
         break;
     }
@@ -1512,7 +1490,7 @@ static void settings_draw(int x, int y, int cw, int ch) {
                     draw_pill_right(xr, midy, val[0] ? val : "(default)", p->winfg, p->titleoff, 0);
                 } else if (r.kind == R_BUTTON) {
                     int danger = r.id == B_HALT || r.id == B_REBOOT || r.id == B_RESET;
-                    const char *blab = (r.id == B_REGEDIT || r.id == B_NET_CENTER || r.id == B_OPEN_SYSMON ||
+                    const char *blab = (r.id == B_REGEDIT ||
                                         r.id == B_EDIT_USERCONF || r.id == B_EDIT_SYSCONF) ? "Open" :
                                        r.id == B_PASSWD ? "Change" : r.id == B_LOGOUT ? "Log out" :
                                        r.id == B_SETTIME ? "Set" : "Apply";
@@ -2297,7 +2275,6 @@ static void draw_taskbar(void) {
         if (!wins[i].used) continue;
         const char *pk = win_pin_key(wins[i].kind);
         if (pk[0] && is_pinned(pk)) continue;
-        if (wins[i].kind == WK_FILES && is_pinned("programs")) continue;
         int wic = icon_px(kind_icon(wins[i].kind), 24) != NULL;
         int wiw = wic ? 28 : 0;
         int bw = gfx_text_width(wins[i].title, 1) + 22 + wiw;
@@ -2656,7 +2633,6 @@ static const char *const ctx_labels[] = {
     "Toggle VaporGlass",
     "Edit ~/.mg.conf (Manual)",
     "Display & Theme Settings",
-    "Open Desktop folder",
     NULL
 };
 
@@ -2891,13 +2867,12 @@ static void pin_click(int i) {
     if (i < 0 || i >= npins) return;
     char name[40];
     snprintf(name, sizeof name, "%s", pins[i]);
-    if (!strcasecmp(name, "terminal")) toggle_open(WK_TERMINAL);
-    else if (!strcasecmp(name, "settings")) toggle_open(WK_SETTINGS);
+    if (!strcasecmp(name, "settings")) toggle_open(WK_SETTINGS);
     else if (!strcasecmp(name, "registry")) toggle_open(WK_REGISTRY);
     else {
         int wk = apps_kind_from_name(name, NULL, NULL);
         if (wk > 0) toggle_open(wk);
-        else ui_run_terminal_cmd(name);
+        else toast("No app named %s", name);
     }
 }
 
@@ -2924,20 +2899,13 @@ static void handle_ctx_action(int idx) {
     }
     case 4: {
         char p[200];
-        open_win_arg(WK_NOTES, mg_conf_user_path(p, sizeof p));
+        open_win_arg(WK_TEXTEDIT, mg_conf_user_path(p, sizeof p));
         break;
     }
     case 5:
         open_win(WK_SETTINGS);
         open_cat(1);
         break;
-    case 6: {
-        char dir[256];
-        desk_path(dir, sizeof dir);
-        mkdir(dir, 0755);
-        open_win_arg(WK_FILES, dir);
-        break;
-    }
     }
 }
 
