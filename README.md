@@ -16,6 +16,10 @@ fonts, 8 themes + 8 accents + 6 wallpapers, granular manual customization
 support, a full-screen Start menu with folders, and a Text Editor. The desktop
 ships Settings, Registry and the Text Editor.
 
+**Run it in a browser:** `web/index.html` boots the ISO with the v86 emulator.
+Serve the repository root (for example `python3 -m http.server 8080`) and open
+`http://localhost:8080/web/`. The ISO is `magnesium-os-v.A2.iso` in the root.
+
 ## Graphics architecture (Basic Display + Native GPU Drivers)
 
 Magnesium OS uses the same two-tier graphics architecture as Linux and Windows:

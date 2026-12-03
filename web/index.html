@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Magnesium OS v.A2 - run in your browser</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #0b1020; color: #cfe3ff; font: 15px/1.5 system-ui, sans-serif; }
+  header { padding: 14px 20px; display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; border-bottom: 1px solid #1d2a44; }
+  h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  #status { color: #8fb3e6; font-size: 13px; }
+  button { background: #1b2e52; color: #e6f0ff; border: 1px solid #2c4a7d; border-radius: 6px; padding: 6px 12px; cursor: pointer; font: inherit; }
+  button:hover { background: #24406f; }
+  main { max-width: 1024px; margin: 20px auto; padding: 0 16px; }
+  /* v86 draws the text console (or graphics) into this container. */
+  #screen_container { position: relative; width: 100%; aspect-ratio: 4 / 3; background: #000; border-radius: 8px; overflow: hidden; }
+  #screen_container canvas { width: 100%; height: 100%; }
+  #screen_container div { font-family: monospace; font-size: 14px; line-height: 1.15; white-space: pre; color: #ddd; }
+  .note { font-size: 13px; color: #8fa3c4; margin-top: 14px; }
+  code { background: #111a2e; padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Magnesium OS v.A2</h1>
+  <span id="status">Loading emulator...</span>
+  <span style="flex:1"></span>
+  <button id="restart" type="button">Restart</button>
+  <button id="fullscreen" type="button">Full screen</button>
+</header>
+
+<main>
+  <div id="screen_container">
+    <div></div>
+    <canvas style="display:none"></canvas>
+  </div>
+
+  <p class="note">
+    This runs the OS inside your browser with the v86 x86 emulator. Click the
+    screen to type into it. The first start asks you to set a root password, then a
+    regular user. The live system has no disk, so accounts and settings are lost when you
+    restart. Graphics depend on what the emulator supports, so the console may be all you see.
+  </p>
+  <p class="note">
+    ISO: <code>magnesium-os-v.A2.iso</code> in the repository root. To host this page
+    elsewhere, copy the ISO next to <code>index.html</code> or set <code>ISO_URL</code> below
+    (for example, a raw GitHub link).
+  </p>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/v86@0.5.494/build/libv86.js"></script>
+<script>
+  // Where the ISO lives, relative to this page.
+  const ISO_URL = "../magnesium-os-v.A2.iso";
+  const statusEl = document.getElementById("status");
+
+  const emulator = new V86({
+    wasm_path: "https://cdn.jsdelivr.net/npm/v86@0.5.494/build/v86.wasm",
+    memory_size: 256 * 1024 * 1024,
+    vga_memory_size: 8 * 1024 * 1024,
+    screen_container: document.getElementById("screen_container"),
+    bios: { url: "https://copy.sh/v86/bios/seabios.bin" },
+    vga_bios: { url: "https://copy.sh/v86/bios/vgabios.bin" },
+    cdrom: { url: ISO_URL },
+    autostart: true,
+  });
+
+  emulator.add_listener("download-progress", (e) => {
+    if (e.total) statusEl.textContent = "Downloading ISO: " + Math.round((e.loaded / e.total) * 100) + "%";
+  });
+  emulator.add_listener("emulator-ready", () => {
+    statusEl.textContent = "Booting. Click the screen to type.";
+  });
+
+  document.getElementById("restart").addEventListener("click", () => {
+    statusEl.textContent = "Restarting...";
+    emulator.restart();
+  });
+  document.getElementById("fullscreen").addEventListener("click", () => {
+    emulator.screen_go_fullscreen();
+  });
+</script>
+</body>
+</html>
