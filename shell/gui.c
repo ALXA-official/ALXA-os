@@ -33,6 +33,9 @@
 #include <sys/reboot.h>
 #include "gui.h"
 #include "gui_apps.h"
+#include "icons.h"
+#include "startmenu.h"
+#include "texteditor.h"
 #include "imgcodec.h"
 #include "cursorfile.h"
 #include "extapp.h"
@@ -306,7 +309,7 @@ static void load_cfg(void) {
     if (cf.offset < -12) cf.offset = -12;
     if (cf.offset > 14) cf.offset = 14;
     snprintf(cf.pinned, sizeof cf.pinned, "%s",
-             reg_eff("Taskbar/Pinned", "files,terminal,notes,netcenter,settings"));
+             reg_eff("Taskbar/Pinned", "settings,registry,texteditor"));
 
     cf.reqW = cf.reqH = 0;
     const char *rz = reg_eff("Display/Resolution", "Auto");
@@ -835,24 +838,12 @@ static void scan_apps(void) {
     }
 }
 
+/* Runs a command name from the desktop. There is no terminal app in this build,
+ * so names that are not desktop apps are refused. */
 void ui_run_terminal_cmd(const char *cmd) {
     int wk = apps_kind_from_name(cmd, NULL, NULL);
     if (wk > 0) { open_win(wk); return; }
-    struct win *tw = open_win(WK_TERMINAL);
-    if (tw && term.pty_fd >= 0) {
-        ssize_t w1 = write(term.pty_fd, cmd, strlen(cmd));
-        ssize_t w2 = write(term.pty_fd, "\r", 1);
-        (void)w1; (void)w2;
-        return;
-    }
-    gfx_suspend();
-    printf("\r\n");
-    shell_exec_line(cmd);
-    fputs("\nPress Enter to return to the desktop...", stdout);
-    fflush(stdout);
-    char c;
-    while (read(0, &c, 1) == 1 && c != '\n') ;
-    gfx_resume();
+    toast("No app can run %s", cmd);
 }
 
 /* ================= Dialogs ================= */
@@ -943,7 +934,7 @@ enum {
 enum {
     B_REBOOT, B_HALT, B_LOGOUT, B_SETTIME, B_PASSWD, B_REGEDIT, B_RESET,
     B_EDIT_USERCONF, B_EDIT_SYSCONF, B_RELOAD_CONF, B_CLEAR_MANUAL,
-    B_NET_DHCP, B_NET_APPLY, B_NET_CENTER, B_OPEN_SYSMON
+    B_NET_DHCP, B_NET_APPLY
 };
 
 struct row { int kind; const char *label, *sub, *key, *opts, *def; int sys, id; };
@@ -991,7 +982,7 @@ static const struct row r_manual[] = {
     CHO("Glass opacity (%)", "Panel translucency from 45% to 100%", "Display/GlassOpacity", "45|52|58|66|72|78|86|94|100", "66"),
     CHO("Backdrop blur", "2-pass frosted blur strength behind windows", "Display/GlassBlur", BLUR_LIST, "Medium"),
     CHO("Corner radius", "Window & control rounding in pixels", "Display/CornerRadius", "0|4|8|10|14", "10"),
-    TOG("Desktop shortcut icons", "Show Programs, Notes, Network & Terminal on desktop", "Desktop/Icons", "1"),
+    TOG("Desktop shortcut icons", "Show Settings, Registry & Text Editor on desktop", "Desktop/Icons", "1"),
     HEAD("Manual Hex Color Overrides (#RRGGBB)"),
     { R_TEXT, "Custom accent (#RRGGBB)", "Overrides theme accent (e.g. #00E5FF, empty = default)", "Manual/AccentHex", 0, "", 0, 0 },
     { R_TEXT, "Custom wallpaper top (#RRGGBB)", "Manual top gradient color", "Manual/DeskTopHex", 0, "", 0, 0 },
@@ -1008,7 +999,6 @@ static const struct row r_network[] = {
     HEAD("Status"),
     INFO("Adapter & driver", "Detected Ethernet/VirtIO/USB NIC", I_NET_ADAPTER),
     INFO("IPv4 & routing", "Current IP, gateway, and DNS server", I_NET_ADDR),
-    BTN("Open Network Center & Web Reader", "Ping tools & live HTTP page viewer", B_NET_CENTER),
     HEAD("Configuration (DHCP or Manual)"),
     { R_CHOICE, "Address mode", "Automatic DHCP lease or manual static IPv4", "Network/Mode", "DHCP|Manual", "DHCP", 1, 0 },
     BTN("Acquire DHCP lease now", "Send DHCPDISCOVER on primary adapter (root)", B_NET_DHCP),
@@ -1075,7 +1065,6 @@ static const struct row r_terminal[] = {
 static const struct row r_advanced[] = {
     HEAD("Tools"),
     BTN("Open Registry Editor", "View and change every stored value", B_REGEDIT),
-    BTN("Open System & Driver Monitor", "Live CPU, memory, tasks & hardware drivers", B_OPEN_SYSMON),
     HEAD("Reset"),
     BTN("Reset my settings", "Back to defaults; environment variables are kept", B_RESET),
 };
@@ -1105,7 +1094,7 @@ static struct { int page, sel, scroll, hsel, cols; } st = { -1, -1, 0, 0, 2 };
 
 static int cat_nrows(int c) {
     if (cats[c].n == -1) return napps;
-    if (cats[c].n == -2) return n_set_drvs + 1;
+    if (cats[c].n == -2) return n_set_drvs;
     return cats[c].n;
 }
 static void get_row(int c, int i, struct row *r, char *lab, char *sub_buf) {
@@ -1119,13 +1108,7 @@ static void get_row(int c, int i, struct row *r, char *lab, char *sub_buf) {
     }
     memset(r, 0, sizeof *r);
     if (cats[c].n == -2) {
-        if (i == 0) {
-            r->kind = R_BUTTON; r->id = B_OPEN_SYSMON;
-            r->label = "Open System & Driver Monitor";
-            r->sub = "Live graphs, process list, and full hardware table";
-            return;
-        }
-        int di = i - 1;
+        int di = i;
         r->kind = R_DRV;
         snprintf(lab, 64, "[%s] %s", set_drvs[di].category, set_drvs[di].driver);
         snprintf(sub_buf, 128, "%s  (%s)", set_drvs[di].desc, set_drvs[di].slot);
@@ -1340,18 +1323,17 @@ static void row_activate(int ci, int ri, int dir) {
             dlg_open(D_INPUT, P_SET_TIME, "Set date and time", "Enter UTC time as YYYY-MM-DD HH:MM", t);
             break;
         }
-        case B_PASSWD: ui_run_terminal_cmd("passwd"); break;
+        case B_PASSWD: toast("Password changes are made at the console: run passwd there"); break;
         case B_REGEDIT: open_win(WK_REGISTRY); break;
-        case B_OPEN_SYSMON: open_win(WK_SYSMON); break;
         case B_EDIT_USERCONF: {
             char p[200];
-            open_win_arg(WK_NOTES, mg_conf_user_path(p, sizeof p));
+            open_win_arg(WK_TEXTEDIT, mg_conf_user_path(p, sizeof p));
             break;
         }
         case B_EDIT_SYSCONF: {
             char p[200];
             mg_conf_ensure_template();
-            open_win_arg(WK_NOTES, mg_conf_sys_path(p, sizeof p));
+            open_win_arg(WK_TEXTEDIT, mg_conf_sys_path(p, sizeof p));
             break;
         }
         case B_RELOAD_CONF: {
@@ -1381,7 +1363,6 @@ static void row_activate(int ci, int ri, int dir) {
             else toast("%s", msg);
             break;
         }
-        case B_NET_CENTER: open_win(WK_NETCENTER); break;
         }
         break;
     }
@@ -1509,7 +1490,7 @@ static void settings_draw(int x, int y, int cw, int ch) {
                     draw_pill_right(xr, midy, val[0] ? val : "(default)", p->winfg, p->titleoff, 0);
                 } else if (r.kind == R_BUTTON) {
                     int danger = r.id == B_HALT || r.id == B_REBOOT || r.id == B_RESET;
-                    const char *blab = (r.id == B_REGEDIT || r.id == B_NET_CENTER || r.id == B_OPEN_SYSMON ||
+                    const char *blab = (r.id == B_REGEDIT ||
                                         r.id == B_EDIT_USERCONF || r.id == B_EDIT_SYSCONF) ? "Open" :
                                        r.id == B_PASSWD ? "Change" : r.id == B_LOGOUT ? "Log out" :
                                        r.id == B_SETTIME ? "Set" : "Apply";
@@ -1858,13 +1839,19 @@ static const char *const mi_term0[] = { "Clear terminal", "Restart shell", "Clos
 static const char *const mn_app_def[] = { "Window", NULL };
 static const char *const mi_app0[] = { "Maximize / Restore", "Minimize", "Close window", NULL };
 
+static const char *const mn_text[] = { "File", "Edit", NULL };
+static const char *const mi_text0[] = { "New        Ctrl+N", "Open...    Ctrl+O", "Save       Ctrl+S", "Save As...", "Close", NULL };
+static const char *const mi_text1[] = { "Select All  Ctrl+A", "Cut        Ctrl+X", "Copy       Ctrl+C", "Paste      Ctrl+V", NULL };
+
 static const char *const *menu_names(int kind) {
+    if (kind == WK_TEXTEDIT) return mn_text;
     if (kind == WK_SETTINGS) return mn_settings;
     if (kind == WK_REGISTRY) return mn_registry;
     if (kind == WK_TERMINAL) return mn_terminal;
     return mn_app_def;
 }
 static const char *const *menu_items(int kind, int m) {
+    if (kind == WK_TEXTEDIT) return m == 0 ? mi_text0 : mi_text1;
     if (kind == WK_SETTINGS) return m == 0 ? mi_set0 : mi_set1;
     if (kind == WK_REGISTRY) return m == 0 ? mi_reg0 : m == 1 ? mi_reg1 : mi_reg2;
     if (kind == WK_TERMINAL) return mi_term0;
@@ -1914,6 +1901,21 @@ static void close_win(struct win *w) {
     menu_win = 0;
 }
 
+/* Closing a window the user asked for: the Text Editor may keep it open to warn about unsaved text. */
+static void user_close(struct win *w) {
+    if (w && w->kind == WK_TEXTEDIT && !texted_close_ok()) return;
+    if (w) close_win(w);
+}
+
+static const char *kind_icon(int kind) {
+    switch (kind) {
+    case WK_SETTINGS: return "settings";
+    case WK_REGISTRY: return "registry";
+    case WK_TEXTEDIT: return "texteditor";
+    default:          return "app";
+    }
+}
+
 static const char *kind_sym(int kind) {
     switch (kind) {
     case WK_SETTINGS:  return "St";
@@ -1929,6 +1931,7 @@ static const char *kind_sym(int kind) {
     case WK_IMGVIEW:   return "Pv";
     case WK_VIDEO:     return "Vp";
     case WK_BROWSER:   return "Wb";
+    case WK_TEXTEDIT:  return "Te";
     default:           return "Mg";
     }
 }
@@ -1938,7 +1941,8 @@ static struct win *open_win_arg(int kind, const char *arg) {
     if (w) {
         w->minimized = 0;
         raise_win(w);
-        if (kind == WK_TERMINAL && term.pty_fd < 0)
+        if (kind == WK_TEXTEDIT) { if (arg && arg[0]) texted_open(arg); }
+        else if (kind == WK_TERMINAL && term.pty_fd < 0)
             term_start((w->w - 20) / 8, (w->h - TITLE_H - MENU_H - 16) / 16, NULL);
         else if (kind >= WK_FILES && arg && arg[0]) {
             int dw = w->w, dh = w->h;
@@ -1965,6 +1969,11 @@ static struct win *open_win_arg(int kind, const char *arg) {
         w->h = dh - 50 < 470 ? dh - 24 : 470;
         nexp = 0; exp_set(HIVE_SYSTEM, "", 1); exp_set(HIVE_USER, "", 1);
         memset(&rg, 0, sizeof rg);
+    } else if (kind == WK_TEXTEDIT) {
+        texted_open(arg);
+        snprintf(w->title, sizeof w->title, "Text Editor");
+        w->w = W - 80 < 720 ? W - 40 : 720;
+        w->h = dh - 50 < 480 ? dh - 24 : 480;
     } else if (kind == WK_TERMINAL) {
         snprintf(w->title, sizeof w->title, "Terminal");
         w->w = W - 80 < 680 ? W - 40 : 680;
@@ -1988,6 +1997,7 @@ static void draw_window(struct win *w, int active) {
     const struct pal *p = &cf.p;
     cur_wid = w->id;
     reset_ui_clip();
+    if (w->kind == WK_TEXTEDIT) texted_title(w->title, sizeof w->title);
     hot_add(w->x, w->y, w->w, w->h, A_WINBODY, w->id, 0);
 
     int rad = w->maximized ? 4 : cf.radius;
@@ -2053,6 +2063,7 @@ static void draw_window(struct win *w, int active) {
     if (w->kind == WK_SETTINGS) settings_draw(cx, cy, cw, ch);
     else if (w->kind == WK_REGISTRY) registry_draw(cx, cy, cw, ch);
     else if (w->kind == WK_TERMINAL) terminal_draw(cx, cy, cw, ch, active);
+    else if (w->kind == WK_TEXTEDIT) texted_draw(cx, cy, cw, ch, active);
     else apps_draw_window(w->kind, cx, cy, cw, ch, active);
 
     reset_ui_clip();
@@ -2113,6 +2124,8 @@ static void menu_action(struct win *w, int m, int i) {
         if (i == 0) term_reset_grid();
         else if (i == 1) { term_stop(); term_start(term.cols, term.rows, NULL); }
         else close_win(w);
+    } else if (w->kind == WK_TEXTEDIT) {
+        if (texted_menu(m, i)) user_close(w);
     } else {
         if (i == 0) toggle_maximize(w);
         else if (i == 1) w->minimized = 1;
@@ -2121,67 +2134,6 @@ static void menu_action(struct win *w, int m, int i) {
 }
 
 /* ================= Start Menu (Periodic-Table VaporGlass Launcher) ================= */
-
-enum {
-    TL_PROGRAMS, TL_FILES, TL_NOTES, TL_CALC, TL_CANVAS, TL_SYSMON, TL_NETCENTER, TL_MINES,
-    TL_PICTURE, TL_VIDEO, TL_BROWSER, TL_EXTCALC,
-    TL_TERMINAL, TL_SETTINGS, TL_REGISTRY, TL_DESKTOP, TL_CONSOLE, TL_LOGOUT, TL_RESTART, TL_SHUTDOWN, TL_APP
-};
-struct tile { char sym[3], name[32]; int kind; char cmd[48]; };
-static struct tile tiles[128];
-static int ntiles, vis[128], nvis, ssel, sscroll, scols = 4;
-static char sq[32];
-
-static void add_tile(const char *sym, const char *name, int kind, const char *cmd) {
-    if (ntiles >= N(tiles)) return;
-    struct tile *t = &tiles[ntiles++];
-    snprintf(t->sym, sizeof t->sym, "%s", sym);
-    snprintf(t->name, sizeof t->name, "%s", name);
-    t->kind = kind;
-    snprintf(t->cmd, sizeof t->cmd, "%s", cmd ? cmd : "");
-}
-static void filter_tiles(void) {
-    nvis = 0;
-    for (int i = 0; i < ntiles; i++)
-        if (!sq[0] || strcasestr(tiles[i].name, sq)) vis[nvis++] = i;
-    if (ssel >= nvis) ssel = nvis - 1;
-    if (ssel < 0) ssel = 0;
-}
-static void build_tiles(void) {
-    ntiles = 0;
-    add_tile("Pr", "Programs",       TL_PROGRAMS,  NULL);
-    add_tile("Fl", "Files",          TL_FILES,     NULL);
-    add_tile("Nt", "Notes",          TL_NOTES,     NULL);
-    add_tile("Ca", "Calculator",     TL_CALC,      NULL);
-    add_tile("Cv", "Canvas",         TL_CANVAS,    NULL);
-    add_tile("Nc", "Network Center", TL_NETCENTER, NULL);
-    add_tile("Sm", "System Monitor", TL_SYSMON,    NULL);
-    add_tile("Gm", "Mg Mines",       TL_MINES,     NULL);
-    add_tile("Pv", "Picture Viewer", TL_PICTURE,   NULL);
-    add_tile("Vp", "Video Player",   TL_VIDEO,     NULL);
-    add_tile("Wb", "Web Browser",    TL_BROWSER,   NULL);
-    add_tile("Cx", "Calc App", TL_EXTCALC, NULL);
-    add_tile("Tm", "Terminal",       TL_TERMINAL,  NULL);
-    add_tile("St", "Settings",       TL_SETTINGS,  NULL);
-    add_tile("Rg", "Registry",       TL_REGISTRY,  NULL);
-    add_tile("Ds", "Show Desktop",   TL_DESKTOP,   NULL);
-    add_tile("Cn", "Console",        TL_CONSOLE,   NULL);
-    add_tile("Lo", "Log out",        TL_LOGOUT,    NULL);
-    add_tile("Rs", "Restart",        TL_RESTART,   NULL);
-    add_tile("Sd", "Shut down",      TL_SHUTDOWN,  NULL);
-
-    scan_apps();
-    for (int i = 0; i < napps; i++) {
-        if (apps_kind_from_name(apps[i], NULL, NULL) > 0) continue; /* already featured above */
-        char sym[3] = {
-            (char)toupper((unsigned char)apps[i][0]),
-            apps[i][1] ? (char)tolower((unsigned char)apps[i][1]) : ' ', 0
-        };
-        add_tile(sym, apps[i], TL_APP, apps[i]);
-    }
-    sq[0] = 0; ssel = 0; sscroll = 0;
-    filter_tiles();
-}
 
 static void show_desktop(void) {
     static int saved[MAXWINS];
@@ -2198,114 +2150,26 @@ static void show_desktop(void) {
     }
 }
 
-static void launch_tile(int ti) {
-    struct tile *t = &tiles[ti];
+/* ---- Start menu and Text Editor hooks (startmenu.c, texteditor.c) ---- */
+void ui_start_close(void) { start_open = 0; }
+void ui_glass(int *alpha, int *blur, int *sheen) { *alpha = cf.glass_alpha; *blur = cf.blur_r; *sheen = cf.sheen; }
+void ui_system_action(int id) {
     start_open = 0;
-    switch (t->kind) {
-    case TL_PROGRAMS:  open_win_arg(WK_FILES, "/programs"); desk_hidden = 0; break;
-    case TL_FILES:     open_win(WK_FILES); desk_hidden = 0; break;
-    case TL_NOTES:     open_win(WK_NOTES); desk_hidden = 0; break;
-    case TL_CALC:      open_win(WK_CALC); desk_hidden = 0; break;
-    case TL_CANVAS:    open_win(WK_CANVAS); desk_hidden = 0; break;
-    case TL_SYSMON:    open_win(WK_SYSMON); desk_hidden = 0; break;
-    case TL_NETCENTER: open_win(WK_NETCENTER); desk_hidden = 0; break;
-    case TL_MINES:     open_win(WK_MINES); desk_hidden = 0; break;
-    case TL_PICTURE:   open_win(WK_IMGVIEW); desk_hidden = 0; break;
-    case TL_VIDEO:     open_win(WK_VIDEO); desk_hidden = 0; break;
-    case TL_BROWSER:   open_win(WK_BROWSER); desk_hidden = 0; break;
-    case TL_EXTCALC:   launch_ext("/programs/extcalc"); desk_hidden = 0; break;
-    case TL_TERMINAL:  open_win(WK_TERMINAL); desk_hidden = 0; break;
-    case TL_SETTINGS:  open_win(WK_SETTINGS); desk_hidden = 0; break;
-    case TL_REGISTRY:  open_win(WK_REGISTRY); desk_hidden = 0; break;
-    case TL_DESKTOP:   show_desktop(); break;
-    case TL_CONSOLE:   quit_code = GUI_TO_SHELL; break;
-    case TL_LOGOUT:    dlg_open(D_CONFIRM, P_C_LOGOUT, "Log out", "End this session?", NULL); break;
-    case TL_RESTART:   dlg_open(D_CONFIRM, P_C_REBOOT, "Restart", "Restart the computer now?", NULL); break;
-    case TL_SHUTDOWN:  dlg_open(D_CONFIRM, P_C_HALT, "Shut down", "Power the computer off now?", NULL); break;
-    case TL_APP:       { char c[64]; snprintf(c, sizeof c, "%s", t->cmd); ui_run_terminal_cmd(c); } break;
+    switch (id) {
+    case 0: quit_code = GUI_TO_SHELL; break;
+    case 1: show_desktop(); break;
+    case 2: dlg_open(D_CONFIRM, P_C_LOGOUT, "Log out", "End this session?", NULL); break;
+    case 3: dlg_open(D_CONFIRM, P_C_REBOOT, "Restart", "Restart the computer now?", NULL); break;
+    case 4: dlg_open(D_CONFIRM, P_C_HALT, "Shut down", "Power the computer off now?", NULL); break;
     }
-}
-
-static void draw_start(void) {
-    const struct pal *p = &cf.p;
-    int W = gfx_width(), H = gfx_height();
-    reset_ui_clip();
-    hot_add(0, 0, W, H, A_STARTCLOSE, 0, 0);
-
-    int tile_w = 126, tile_h = 84, gap = 10;
-    scols = (W - 40) / (tile_w + gap);
-    if (scols > 4) scols = 4;
-    if (scols < 2) scols = 2;
-
-    int pw = 24 + scols * tile_w + (scols - 1) * gap;
-    int dh = desk_y1 - desk_y0;
-    int rows = (nvis + scols - 1) / scols;
-    int maxrows = (dh - 116) / (tile_h + gap);
-    if (maxrows > 4) maxrows = 4;
-    if (maxrows < 1) maxrows = 1;
-    int vrows = rows < maxrows ? rows : maxrows;
-    if (vrows < 1) vrows = 1;
-    int ph = 108 + vrows * tile_h + (vrows - 1) * gap;
-    int px = cf.floating_bar ? 10 : 8;
-    int py = cf.top ? desk_y0 + 6 : desk_y1 - ph - 6;
-
-    int srow = ssel / scols;
-    if (srow < sscroll) sscroll = srow;
-    if (srow >= sscroll + vrows) sscroll = srow - vrows + 1;
-    if (sscroll < 0) sscroll = 0;
-
-    hot_add(px, py, pw, ph, A_NONE, 0, 0);
-    gfx_shadow(px, py, pw, ph, cf.radius + 2);
-    gfx_glass_panel(px, py, pw, ph, cf.radius + 2, p->win, cf.glass_alpha, cf.blur_r + 2, cf.acc, cf.sheen);
-
-    gfx_rrect(px + 12, py + 10, 56, 26, 6, cf.acc);
-    gfx_text(px + 18, py + 15, "12 Mg", cf.accfg, 1, 1, 48);
-    gfx_textf(px + 78, py + 15, p->winfg, 1, 1, pw - 92, "%s %s", OS_NAME, OS_VERSION);
-
-    gfx_rrect_alpha(px + 12, py + 44, pw - 24, 28, 6, p->input_bg, 220);
-    gfx_rrect_outline(px + 12, py + 44, pw - 24, 28, 6, p->border);
-    if (sq[0]) {
-        gfx_text(px + 22, py + 50, sq, p->winfg, 0, 1, pw - 44);
-        gfx_rect(px + 22 + gfx_text_width(sq, 1), py + 49, 2, 18, cf.acc);
-    } else {
-        gfx_text(px + 22, py + 50, "Search /programs, tools & settings...", p->muted, 0, 1, pw - 44);
-    }
-
-    for (int vi = sscroll * scols; vi < nvis; vi++) {
-        int row = vi / scols - sscroll, col = vi % scols;
-        if (row >= vrows) break;
-        const struct tile *t = &tiles[vis[vi]];
-        int tx = px + 12 + col * (tile_w + gap);
-        int ty = py + 82 + row * (tile_h + gap);
-        int s = vi == ssel || hover_in(tx, ty, tile_w, tile_h);
-        gfx_rrect_alpha(tx, ty, tile_w, tile_h, 8, s ? p->sel : p->win_alt, s ? 235 : 185);
-        gfx_rrect_outline(tx, ty, tile_w, tile_h, 8, s ? cf.acc : p->border);
-        gfx_textf(tx + 8, ty + 5, p->muted, 0, 1, 32, "%d", vis[vi] + 1);
-        int symw = gfx_text_width(t->sym, 2);
-        gfx_text(tx + (tile_w - symw) / 2, ty + 19, t->sym, cf.acc, 1, 2, tile_w - 8);
-        int nw = gfx_text_width(t->name, 1);
-        int maxnw = tile_w - 12;
-        int nx = nw < maxnw ? tx + (tile_w - nw) / 2 : tx + 6;
-        gfx_text(nx, ty + tile_h - 21, t->name, p->winfg, 0, 1, maxnw);
-        hot_add(tx, ty, tile_w, tile_h, A_TILE, vi, 0);
-    }
-    if (nvis == 0) gfx_text(px + 20, py + 96, "No matching apps", p->muted, 0, 1, pw - 40);
-    gfx_text(px + 14, py + ph - 20, "Enter open  \xc2\xb7  Wheel/Arrows browse  \xc2\xb7  Esc close", p->muted, 0, 1, pw - 28);
 }
 
 /* ================= Taskbar (Floating VaporGlass Dock or Edge Bar) ================= */
 
 static const char *pin_label(const char *n, char *sym, int *kind_out) {
-    if (!strcasecmp(n, "terminal")) { strcpy(sym, "Tm"); *kind_out = WK_TERMINAL; return "Terminal"; }
     if (!strcasecmp(n, "settings")) { strcpy(sym, "St"); *kind_out = WK_SETTINGS; return "Settings"; }
     if (!strcasecmp(n, "registry")) { strcpy(sym, "Rg"); *kind_out = WK_REGISTRY; return "Registry"; }
-    const char *asym = NULL, *alab = NULL;
-    int ak = apps_kind_from_name(n, &asym, &alab);
-    if (ak > 0) {
-        snprintf(sym, 3, "%s", asym);
-        *kind_out = ak;
-        return alab;
-    }
+    if (!strcasecmp(n, "texteditor")) { strcpy(sym, "Te"); *kind_out = WK_TEXTEDIT; return "Text Editor"; }
     sym[0] = (char)toupper((unsigned char)n[0]);
     sym[1] = n[1] ? (char)tolower((unsigned char)n[1]) : ' ';
     sym[2] = 0;
@@ -2315,19 +2179,9 @@ static const char *pin_label(const char *n, char *sym, int *kind_out) {
 
 static const char *win_pin_key(int kind) {
     switch (kind) {
-    case WK_TERMINAL:  return "terminal";
     case WK_SETTINGS:  return "settings";
     case WK_REGISTRY:  return "registry";
-    case WK_FILES:     return "files";
-    case WK_NOTES:     return "notes";
-    case WK_CALC:      return "calc";
-    case WK_CANVAS:    return "canvas";
-    case WK_SYSMON:    return "sysmon";
-    case WK_NETCENTER: return "netcenter";
-    case WK_MINES:     return "mines";
-    case WK_IMGVIEW:   return "imgview";
-    case WK_VIDEO:     return "videoview";
-    case WK_BROWSER:   return "browser";
+    case WK_TEXTEDIT:  return "texteditor";
     default:           return "";
     }
 }
@@ -2400,7 +2254,10 @@ static void draw_taskbar(void) {
         const char *lab = pin_label(pins[i], sym, &kind);
         struct win *w = kind ? win_by_kind(kind) : NULL;
         const char *disp = cf.labels ? lab : sym;
-        int bw = gfx_text_width(disp, 1) + 22;
+        int has_ic = icon_px(pins[i], 24) != NULL;
+        int iw = has_ic ? 28 : 0;
+        int showtxt = cf.labels || !has_ic;
+        int bw = showtxt ? gfx_text_width(disp, 1) + 22 + iw : 36;
         if (x + bw > right) break;
         int hov = hover_in(x, y + 6, bw, BAR_H - 12);
         if (w || hov) {
@@ -2408,7 +2265,8 @@ static void draw_taskbar(void) {
             gfx_rrect_alpha(x, y + 6, bw, BAR_H - 12, 6, bg, 210);
         }
         if (w) gfx_rect(x + 8, y + BAR_H - 6, bw - 16, 2, w == act ? cf.acc : p->muted);
-        gfx_text(x + 11, y + 12, disp, w && w == act ? cf.acc : p->barfg, w == act, 1, bw - 14);
+        if (has_ic) icon_draw(pins[i], x + 8, y + (BAR_H - 24) / 2, 24);
+        if (showtxt) gfx_text(x + 11 + iw, y + 12, disp, w && w == act ? cf.acc : p->barfg, w == act, 1, bw - 14 - iw);
         hot_add(x, y + 4, bw, BAR_H - 8, A_PIN, i, 0);
         x += bw + 5;
     }
@@ -2417,13 +2275,15 @@ static void draw_taskbar(void) {
         if (!wins[i].used) continue;
         const char *pk = win_pin_key(wins[i].kind);
         if (pk[0] && is_pinned(pk)) continue;
-        if (wins[i].kind == WK_FILES && is_pinned("programs")) continue;
-        int bw = gfx_text_width(wins[i].title, 1) + 22;
+        int wic = icon_px(kind_icon(wins[i].kind), 24) != NULL;
+        int wiw = wic ? 28 : 0;
+        int bw = gfx_text_width(wins[i].title, 1) + 22 + wiw;
         if (x + bw > right) break;
         int is_a = &wins[i] == act;
         gfx_rrect_alpha(x, y + 6, bw, BAR_H - 12, 6, is_a ? p->sel : p->titleoff, 215);
         gfx_rect(x + 8, y + BAR_H - 6, bw - 16, 2, is_a ? cf.acc : p->muted);
-        gfx_text(x + 11, y + 12, wins[i].title, is_a ? cf.acc : p->barfg, is_a, 1, bw - 14);
+        if (wic) icon_draw(kind_icon(wins[i].kind), x + 8, y + (BAR_H - 24) / 2, 24);
+        gfx_text(x + 11 + wiw, y + 12, wins[i].title, is_a ? cf.acc : p->barfg, is_a, 1, bw - 14 - wiw);
         hot_add(x, y + 4, bw, BAR_H - 8, A_TASKWIN, wins[i].id, 0);
         x += bw + 5;
     }
@@ -2590,14 +2450,10 @@ static void draw_wallpaper(void) {
 
 /* ================= Desktop Shortcut Icons & Right-Click Context Menu ================= */
 
-static const struct { const char *sym, *label; int kind; const char *arg; } desk_shortcuts[] = {
-    { "Pr", "Programs", WK_FILES,     "/programs" },
-    { "Nt", "Notes",    WK_NOTES,     NULL },
-    { "Ca", "Calc",     WK_CALC,      NULL },
-    { "Cv", "Canvas",   WK_CANVAS,    NULL },
-    { "Nc", "Network",  WK_NETCENTER, NULL },
-    { "Sm", "Monitor",  WK_SYSMON,    NULL },
-    { "Tm", "Terminal", WK_TERMINAL,  NULL },
+static const struct { const char *icon, *label; int kind; } desk_shortcuts[] = {
+    { "settings",   "Settings",    WK_SETTINGS },
+    { "registry",   "Registry",    WK_REGISTRY },
+    { "texteditor", "Text Editor", WK_TEXTEDIT },
 };
 
 /* ================= Desktop folder (~/Desktop): your own icons ================= */
@@ -2678,11 +2534,17 @@ static void desk_open_item(const struct desk_item *it) {
     desk_path(dir, sizeof dir);
     snprintf(full, sizeof full, "%s/%s", dir, it->name);
     desk_hidden = 0;
-    if (it->is_dir) open_win_arg(WK_FILES, full);
-    else if (!strcmp(it->sym, "Pv")) open_win_arg(WK_IMGVIEW, full);
-    else if (!strcmp(it->sym, "Vp")) open_win_arg(WK_VIDEO, full);
-    else if (!strcmp(it->sym, "Ex")) toast("Run %s from Terminal", it->name);
-    else open_win_arg(WK_NOTES, full);
+    if (it->is_dir) toast("Folders can't be opened yet");
+    else if (!strcmp(it->sym, "Tx")) open_win_arg(WK_TEXTEDIT, full);
+    else toast("No app opens %s yet", it->name);
+}
+
+static const char *desk_icon_name(const char *sym) {
+    if (!strcmp(sym, "Fd")) return "folder";
+    if (!strcmp(sym, "Pv")) return "image";
+    if (!strcmp(sym, "Vp")) return "video";
+    if (!strcmp(sym, "Ex")) return "executable";
+    return "textfile";
 }
 
 static void draw_desk_files(const struct pal *p, int W) {
@@ -2693,12 +2555,14 @@ static void draw_desk_files(const struct pal *p, int W) {
         int hov = i == desk_drag || hover_in(it->x, it->y, DESK_IW, DESK_IH);
         gfx_rrect_alpha(it->x, it->y, DESK_IW, DESK_IH, 8, hov ? p->sel : p->win, hov ? 205 : 135);
         gfx_rrect_outline(it->x, it->y, DESK_IW, DESK_IH, 8, hov ? cf.acc : p->border);
-        int sw = gfx_text_width(it->sym, 2);
-        gfx_text(it->x + (DESK_IW - sw) / 2, it->y + 8, it->sym, cf.acc, 1, 2, DESK_IW - 8);
+        if (!icon_draw(desk_icon_name(it->sym), it->x + (DESK_IW - 40) / 2, it->y + 4, 40)) {
+            int sw = gfx_text_width(it->sym, 2);
+            gfx_text(it->x + (DESK_IW - sw) / 2, it->y + 8, it->sym, cf.acc, 1, 2, DESK_IW - 8);
+        }
         char lab[16];
         snprintf(lab, sizeof lab, "%.13s", it->name);
         int lw = gfx_text_width(lab, 1);
-        gfx_text(it->x + (DESK_IW - lw) / 2, it->y + 44, lab, p->winfg, 0, 1, DESK_IW - 6);
+        gfx_text(it->x + (DESK_IW - lw) / 2, it->y + 46, lab, p->winfg, 0, 1, DESK_IW - 6);
         hot_add(it->x, it->y, DESK_IW, DESK_IH, A_DESK_FILE, i, 0);
     }
 }
@@ -2744,7 +2608,7 @@ static void draw_desktop_icons(void) {
     if (!cf.desk_icons) return;
     const struct pal *p = &cf.p;
     int ix = 16, iy = desk_y0 + 14;
-    int iw = 76, ih = 66, gap = 10;
+    int iw = 96, ih = 70, gap = 8;
 
     for (int i = 0; i < N(desk_shortcuts); i++) {
         if (iy + ih > desk_y1 - 8) {
@@ -2752,25 +2616,23 @@ static void draw_desktop_icons(void) {
             ix += iw + 12;
         }
         int hov = hover_in(ix, iy, iw, ih);
-        gfx_rrect_alpha(ix, iy, iw, ih, 8, hov ? p->sel : p->win, hov ? 205 : 135);
-        gfx_rrect_outline(ix, iy, iw, ih, 8, hov ? cf.acc : p->border);
-        int sw = gfx_text_width(desk_shortcuts[i].sym, 2);
-        gfx_text(ix + (iw - sw) / 2, iy + 8, desk_shortcuts[i].sym, cf.acc, 1, 2, iw - 8);
+        gfx_rrect_alpha(ix, iy, iw, ih, 10, hov ? p->sel : p->win, hov ? 205 : 135);
+        gfx_rrect_outline(ix, iy, iw, ih, 10, hov ? cf.acc : p->border);
+        icon_draw(desk_shortcuts[i].icon, ix + (iw - 40) / 2, iy + 6, 40);
         int lw = gfx_text_width(desk_shortcuts[i].label, 1);
-        gfx_text(ix + (iw - lw) / 2, iy + 44, desk_shortcuts[i].label, p->winfg, 0, 1, iw - 6);
+        gfx_text(ix + (iw - lw) / 2, iy + 50, desk_shortcuts[i].label, p->winfg, 0, 1, iw - 6);
         hot_add(ix, iy, iw, ih, A_DESK_ICON, i, 0);
         iy += ih + gap;
     }
 }
 
 static const char *const ctx_labels[] = {
-    "Open /programs folder",
-    "Open Terminal",
+    "Open Text Editor",
+    "Open Registry",
     "Next Theme Preset",
     "Toggle VaporGlass",
     "Edit ~/.mg.conf (Manual)",
     "Display & Theme Settings",
-    "Open Desktop folder",
     NULL
 };
 
@@ -2821,7 +2683,7 @@ static void render_desktop(void) {
         const struct gfx_info *gi = gfx_get_info();
         char h1[120], h2[140], h3[160];
         snprintf(h1, sizeof h1, "%s %s", OS_NAME, OS_VERSION_LONG);
-        snprintf(h2, sizeof h2, "Click 12 Mg, open Programs (/programs), or right-click desktop");
+        snprintf(h2, sizeof h2, "Click 12 Mg for your apps, or right-click the desktop");
         snprintf(h3, sizeof h3, "%s  \xc2\xb7  %dx%d  \xc2\xb7  VaporGlass", gi->desc, gi->width, gi->height);
         int cy = (desk_y0 + desk_y1) / 2;
         gfx_text((W - gfx_text_width(h1, 2)) / 2, cy - 42, h1, cf.acc, 1, 2, W - 32);
@@ -2832,7 +2694,14 @@ static void render_desktop(void) {
     hot_overlay = 1;
     hover_blocked = 0;
     draw_taskbar();
-    if (start_open) draw_start();
+    if (start_open) {
+        reset_ui_clip();
+        cur_wid = 0;
+        hot_overlay = 1;
+        hot_add(0, 0, gfx_width(), gfx_height(), A_STARTCLOSE, 0, 0);
+        startmenu_draw(gfx_width(), gfx_height());
+        hot_overlay = 0;
+    }
     if (menu_win) draw_dropdown();
     if (ctx_open) draw_context_menu();
     draw_dialog();
@@ -2998,21 +2867,20 @@ static void pin_click(int i) {
     if (i < 0 || i >= npins) return;
     char name[40];
     snprintf(name, sizeof name, "%s", pins[i]);
-    if (!strcasecmp(name, "terminal")) toggle_open(WK_TERMINAL);
-    else if (!strcasecmp(name, "settings")) toggle_open(WK_SETTINGS);
+    if (!strcasecmp(name, "settings")) toggle_open(WK_SETTINGS);
     else if (!strcasecmp(name, "registry")) toggle_open(WK_REGISTRY);
     else {
         int wk = apps_kind_from_name(name, NULL, NULL);
         if (wk > 0) toggle_open(wk);
-        else ui_run_terminal_cmd(name);
+        else toast("No app named %s", name);
     }
 }
 
 static void handle_ctx_action(int idx) {
     ctx_open = 0;
     switch (idx) {
-    case 0: open_win_arg(WK_FILES, "/programs"); break;
-    case 1: open_win(WK_TERMINAL); break;
+    case 0: open_win(WK_TEXTEDIT); break;
+    case 1: open_win(WK_REGISTRY); break;
     case 2: {
         int next = (cf.theme_idx + 1) % 8;
         char tname[32];
@@ -3031,20 +2899,13 @@ static void handle_ctx_action(int idx) {
     }
     case 4: {
         char p[200];
-        open_win_arg(WK_NOTES, mg_conf_user_path(p, sizeof p));
+        open_win_arg(WK_TEXTEDIT, mg_conf_user_path(p, sizeof p));
         break;
     }
     case 5:
         open_win(WK_SETTINGS);
         open_cat(1);
         break;
-    case 6: {
-        char dir[256];
-        desk_path(dir, sizeof dir);
-        mkdir(dir, 0755);
-        open_win_arg(WK_FILES, dir);
-        break;
-    }
     }
 }
 
@@ -3052,6 +2913,13 @@ static int on_mouse(const struct gfx_mouse *mev) {
     int x = mev->x, y = mev->y;
     int prev_hx = hover_x, prev_hy = hover_y;
     hover_x = x; hover_y = y;
+
+    /* While the Start menu is open it owns drags, release and the wheel. */
+    if (start_open && startmenu_mouse(mev)) return 1;
+    /* Text Editor: drag to select, release ends the selection */
+    if ((mev->kind == GM_MOVE && (mev->buttons_down & 1)) || mev->kind == GM_RELEASE) {
+        if (texted_drag(x, y, mev->kind == GM_RELEASE)) return 1;
+    }
 
     /* Desktop folder icon drag in progress */
     if (desk_drag >= 0) {
@@ -3061,17 +2929,11 @@ static int on_mouse(const struct gfx_mouse *mev) {
 
     if (mev->kind == GM_WHEEL) {
         int d = mev->wheel;
-        if (start_open) {
-            ssel += d * scols;
-            if (ssel < 0) ssel = 0;
-            if (ssel >= nvis) ssel = nvis - 1;
-            if (ssel < 0) ssel = 0;
-            return 1;
-        }
         for (int i = nz - 1; i >= 0; i--) {
             struct win *w = win_by_id(zord[i]);
             if (!w || w->minimized || !point_in(x, y, w->x, w->y, w->w, w->h)) continue;
             if (w->kind == WK_SETTINGS) { st.scroll += d * 2; if (st.scroll < 0) st.scroll = 0; }
+            else if (w->kind == WK_TEXTEDIT) texted_wheel(d);
             else if (w->kind == WK_REGISTRY) {
                 if (x < w->x + w->w / 3) { rg.tsel += d; rg.vsel = 0; if (rg.tsel < 0) rg.tsel = 0; }
                 else { rg.vsel += d; if (rg.vsel < 0) rg.vsel = 0; }
@@ -3145,19 +3007,21 @@ static int on_mouse(const struct gfx_mouse *mev) {
     struct win *w = hh.wid ? win_by_id(hh.wid) : NULL;
     if (w) raise_win(w);
 
+    if (hh.act >= ACT_SM_BASE && hh.act < ACT_SM_END) { startmenu_hotspot(hh.act, hh.a, hh.b, x, y); return 1; }
+    if (hh.act == ACT_TE_BODY) { texted_press(x, y); return 1; }
+
     if (hh.act >= ACT_APP_BASE) {
         apps_on_hotspot(hh.act, hh.a, hh.b, x, y, mev->btn);
         return 1;
     }
 
     switch (hh.act) {
-    case A_START: start_open = !start_open; ctx_open = 0; if (start_open) { build_tiles(); menu_win = 0; } break;
+    case A_START: start_open = !start_open; ctx_open = 0; if (start_open) { startmenu_open(); menu_win = 0; } break;
     case A_STARTCLOSE: start_open = 0; break;
-    case A_TILE: if (hh.a < nvis) launch_tile(vis[hh.a]); break;
     case A_PIN: pin_click(hh.a); break;
     case A_DESK_ICON:
         if (hh.a >= 0 && hh.a < N(desk_shortcuts)) {
-            open_win_arg(desk_shortcuts[hh.a].kind, desk_shortcuts[hh.a].arg);
+            open_win_arg(desk_shortcuts[hh.a].kind, NULL);
             desk_hidden = 0;
         }
         break;
@@ -3173,10 +3037,10 @@ static int on_mouse(const struct gfx_mouse *mev) {
         }
         break;
     }
-    case A_CLOSE: { struct win *a = active_win(); if (a) close_win(a); else toast("No window to close"); break; }
+    case A_CLOSE: { struct win *a = active_win(); if (a) user_close(a); else toast("No window to close"); break; }
     case A_DESKTOP: show_desktop(); break;
     case A_HIDE: { struct win *a = active_win(); if (a) { a->minimized = 1; desk_hidden = 0; } break; }
-    case A_WIN_CLOSE: if (w) close_win(w); break;
+    case A_WIN_CLOSE: if (w) user_close(w); break;
     case A_WIN_MIN: if (w) { w->minimized = 1; desk_hidden = 0; } break;
     case A_WIN_MAX: if (w) toggle_maximize(w); break;
     case A_TITLE:
@@ -3226,26 +3090,14 @@ static void next_window(void) {
     if (w && w->minimized) w->minimized = 0;
 }
 
-static void start_key(int k) {
-    if (k == 27) { start_open = 0; return; }
-    if (k == 13) { if (nvis > 0) launch_tile(vis[ssel]); return; }
-    if (k == GK_LEFT && ssel > 0) ssel--;
-    else if (k == GK_RIGHT && ssel < nvis - 1) ssel++;
-    else if (k == GK_UP && ssel - scols >= 0) ssel -= scols;
-    else if (k == GK_DOWN && ssel + scols < nvis) ssel += scols;
-    else if (k == GK_DOWN && ssel < nvis - 1) ssel = nvis - 1;
-    else if ((k == 127 || k == 8) && sq[0]) { sq[strlen(sq) - 1] = 0; filter_tiles(); }
-    else if (k >= 32 && k < 127 && strlen(sq) < sizeof sq - 1) {
-        size_t l = strlen(sq); sq[l] = (char)k; sq[l + 1] = 0; filter_tiles(); ssel = 0;
-    }
-}
 
 static void on_key(int k) {
     toast_msg[0] = 0;
     if (ctx_open && k == 27) { ctx_open = 0; return; }
     if (dlg.type) { dialog_key(k); return; }
-    if (start_open) { start_key(k); return; }
+    if (start_open) { startmenu_key(k); return; }
     struct win *a = active_win();
+    if (a && a->kind == WK_TEXTEDIT && !menu_win && k == CK('N')) { texted_key(k); return; }
 
     if (menu_win) {
         struct win *mw = win_by_id(menu_win);
@@ -3285,7 +3137,7 @@ static void on_key(int k) {
     }
 
     switch (k) {
-    case CK('G'): case GK_F1: start_open = 1; build_tiles(); return;
+    case CK('G'): case GK_F1: start_open = 1; startmenu_open(); return;
     case CK('N'): case GK_F6: next_window(); return;
     case GK_F4:   if (a) close_win(a); return;
     case GK_F7:   show_desktop(); return;
@@ -3295,7 +3147,7 @@ static void on_key(int k) {
 
     if (!a || (a->kind != WK_TERMINAL && a->kind != WK_NOTES)) {
         switch (k) {
-        case CK('E'): if (a) close_win(a); return;
+        case CK('E'): if (a) user_close(a); return;
         case CK('D'): show_desktop(); return;
         case CK('T'): if (a) { mode_move = 1; toast("Move mode: arrow keys move the window, Enter finishes"); } return;
         case CK('R'): if (a) { mode_resize = 1; toast("Resize mode: arrow keys resize the window, Enter finishes"); } return;
@@ -3310,6 +3162,8 @@ static void on_key(int k) {
             term_start((a->w - 20) / 8, (a->h - TITLE_H - MENU_H - 16) / 16, NULL);
         else
             term_send_key(k);
+    } else if (a->kind == WK_TEXTEDIT) {
+        texted_key(k);
     } else if (a->kind >= WK_FILES) {
         apps_on_key(a->kind, k);
     }
@@ -3370,7 +3224,7 @@ int gui_run(void) {
     rebuild_res_opts();
     layout_desktop();
     const struct gfx_info *gi = gfx_get_info();
-    toast("Welcome. %s (%dx%d). Click 12 Mg or Programs.",
+    toast("Welcome. %s (%dx%d). Click 12 Mg for your apps.",
           gi->backend == GFX_GPU_DRIVER ? gi->driver : "Basic Display", gi->width, gi->height);
 
     /* Optional test hook to pre-open showcase windows when rendering screenshots */
@@ -3380,12 +3234,13 @@ int gui_run(void) {
         snprintf(tb, sizeof tb, "%s", test_open);
         char *sp = NULL;
         for (char *t = strtok_r(tb, ",", &sp); t; t = strtok_r(NULL, ",", &sp)) {
-            if (!strcmp(t, "start")) { start_open = 1; build_tiles(); }
+            if (!strcmp(t, "start")) { start_open = 1; startmenu_open(); }
+            else if (!strncmp(t, "edit:", 5)) open_win_arg(WK_TEXTEDIT, t + 5);
             else if (!strcmp(t, "settings_dp")) { open_win(WK_SETTINGS); open_cat(1); }
             else if (!strcmp(t, "settings_mn")) { open_win(WK_SETTINGS); open_cat(2); }
             else if (!strcmp(t, "settings_nw")) { open_win(WK_SETTINGS); open_cat(3); }
             else if (!strcmp(t, "settings_dv")) { open_win(WK_SETTINGS); open_cat(4); }
-            else if (!strcmp(t, "terminal")) open_win(WK_TERMINAL);
+            else if (!strcmp(t, "texteditor")) open_win(WK_TEXTEDIT);
             else if (!strcmp(t, "registry")) open_win(WK_REGISTRY);
             else if (!strncmp(t, "ext:", 4)) launch_ext(t + 4);
             else {
@@ -3436,6 +3291,20 @@ int gui_run(void) {
         }
     }
 
+    /* MG_TEST_DRAG=x1,y1,x2,y2: press at x1,y1, drag to x2,y2, release (diagnostics only) */
+    const char *test_drag = getenv("MG_TEST_DRAG");
+    int tdx1, tdy1, tdx2, tdy2;
+    if (test_drag && sscanf(test_drag, "%d,%d,%d,%d", &tdx1, &tdy1, &tdx2, &tdy2) == 4) {
+        render_desktop();
+        struct gfx_mouse dm = { tdx1, tdy1, 0, GM_PRESS, 0, 1 };
+        on_mouse(&dm);
+        dm.kind = GM_MOVE; dm.x = (tdx1 + tdx2) / 2; dm.y = (tdy1 + tdy2) / 2; dm.buttons_down = 1;
+        on_mouse(&dm);
+        dm.x = tdx2; dm.y = tdy2;
+        on_mouse(&dm);
+        dm.kind = GM_RELEASE; dm.buttons_down = 0;
+        on_mouse(&dm);
+    }
     int need_draw = 1, video_playing = 0;
     time_t last_sec = 0, last_hotplug = time(NULL);
 

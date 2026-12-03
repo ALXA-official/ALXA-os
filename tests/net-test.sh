@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Boots Magnesium OS on a scratch copy of disk.img with a virtio-net NIC
 # (QEMU user-mode networking), goes through first-start setup + login, then
-# verifies the networking stack (drivers, DHCP lease, DNS) and the built-in
-# /programs apps from the serial console.
+# verifies the networking stack (drivers, DHCP lease, DNS) from the serial console.
 # Needs: qemu-system-x86_64, bzImage, initramfs.gz, disk.img.
 set -u
 cd "$(dirname "$0")/.."
@@ -61,10 +60,8 @@ vm_cmd dhcp
 vm_cmd ip
 vm_cmd "dns example.com"
 
-# Built-in apps in /programs: listed by ls and runnable by name.
+# /programs: the OS ships no built-in programs, so this listing is expected to be empty.
 vm_cmd "ls /programs"
-vm_cmd "calc 2+2"
-vm_cmd "sysmon --cli"
 
 vm_send exit
 vm_stop
@@ -72,8 +69,6 @@ vm_stop
 check "virtio_net"      "virtio-net NIC driver detected"
 check "10.0.2.15"       "DHCP lease acquired (10.0.2.15)"
 check "example.com"     "DNS resolver answered"
-check "netcenter"       "/programs/netcenter present"
-check "mines"           "/programs/mines present"
 
 echo "failures: $fails"
 rm -f test-net-disk.img

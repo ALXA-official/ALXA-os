@@ -66,7 +66,7 @@ static int cmd_help(int argc, char **argv) {
     puts("                 env export unset reboot halt poweroff");
     puts("Accounts:        id whoami users passwd adduser deluser exit(logout)");
     puts("Shell:           echo clear true false history source sh ver commands which install help");
-    puts("Programs:        files notes calc canvas sysmon netcenter mines   (in /programs)");
+    puts("Programs:        none built in; add commands to /programs");
     puts("Network:         ip dhcp ping dns fetch netstat");
     puts("Drivers & UI:    drivers lspci display(gpu) theme desktop");
     puts("Registry:        reg list | reg get KEY | reg set KEY VALUE | reg del KEY");
