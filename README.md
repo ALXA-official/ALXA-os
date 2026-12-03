@@ -121,6 +121,42 @@ Or copy it to a USB stick: `sudo dd if=magnesium-os-v.A2.img of=/dev/sdX bs=4M`.
 Both partitions are FAT16, so the image can be edited from any machine by
 mounting partition 1 at its 1 MiB offset (`mount -o offset=1048576`).
 
+### Running the image on Windows
+
+The file is a raw disk image, not something Windows can open by
+double-clicking it. Three ways to run it:
+
+**QEMU (simplest).** Install the Windows build from
+<https://qemu.weilnetz.de/w64/> and run this in the folder holding the image
+(one line):
+
+    qemu-system-x86_64 -smp 2 -m 512M -drive file=magnesium-os-v.A2.img,if=virtio,format=raw -vga std -usb -device usb-tablet -nic user,model=virtio-net-pci -serial stdio
+
+The GUI window is the screen; `-serial stdio` prints the boot messages in the
+console, which is where to look if it does not start. Add `-accel whpx` for
+hardware acceleration when the Windows Hypervisor Platform is enabled, and
+`-snapshot` for a throwaway boot that leaves the file untouched.
+
+**VirtualBox.** VirtualBox cannot boot a raw image directly, so convert it to a
+virtual disk once and attach that:
+
+    VBoxManage convertdd magnesium-os-v.A2.img magnesium-os.vdi
+    VBoxManage createmedium disk --filename magnesium-os.vdi    (older builds: convertdd writes it for you)
+
+then create a machine with the GUI or the command line: other/unknown 64-bit,
+512 MB, firmware BIOS, and the .vdi on an AHCI/SATA controller. If the BIOS
+does not start it, switch the machine to EFI firmware - the image carries both
+boot paths.
+
+**A real machine or a USB stick.** Write the raw image to a USB stick with
+Rufus in **DD image mode** (or with Win32DiskImager); `dd` on Linux and macOS
+works the same way. This erases the stick. The stick then boots on BIOS and
+UEFI machines alike.
+
+Do not let a partitioning tool "initialise" the image, and do not point Windows
+imaging tools at it: both partitions are FAT16 and the bootloader lives in the
+MBR gap between sector 1 and sector 2047.
+
 ## First start
 
 The first boot of a machine with no accounts runs a short graphical setup
