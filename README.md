@@ -98,6 +98,29 @@ a VM as a CD-ROM. Writing it to a USB stick with `dd` is not supported yet.
 The ISO runs without a data disk, so accounts and settings are lost at reboot.
 To keep them, attach a `disk.img` as a second drive, as `run-qemu.sh` does.
 
+## Bootable disk image
+
+`make-img.py` builds `magnesium-os-v.A2.img`: a raw hard disk instead of a live
+disc, with an MBR partition table, a FAT16 EFI system partition holding the
+bootloader plus the kernel, initramfs and OS files, and a second FAT16 partition
+the system mounts on `/data` for files and accounts that survive a reboot.
+
+    python3 make-img.py          # writes magnesium-os-v.A2.img (45 MiB)
+
+It boots on BIOS and UEFI machines: `limine bios-install` (compiled from the
+same pinned Limine tarball) writes the stage 1 and stage 2 into the MBR gap, and
+UEFI runs `/EFI/BOOT/BOOTX64.EFI` from the FAT partition. No root, `mkfs`,
+`mtools` or `xorriso` is needed - the filesystems are written by
+`tools/mkfat.py`. Attach the image as a disk:
+
+    qemu-system-x86_64 -m 512M -drive file=magnesium-os-v.A2.img,format=raw,if=virtio \
+      -nic user,model=virtio-net-pci -serial stdio
+
+Or copy it to a USB stick: `sudo dd if=magnesium-os-v.A2.img of=/dev/sdX bs=4M`.
+
+Both partitions are FAT16, so the image can be edited from any machine by
+mounting partition 1 at its 1 MiB offset (`mount -o offset=1048576`).
+
 ## First start, accounts and security
 
 1. On the very first boot there are no accounts. Magnesium OS opens a graphical

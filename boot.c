@@ -42,7 +42,16 @@ static int persistent;           /* 1 when the data disk is mounted on /data */
 
 static void mount_disk(void) {
     mkdir("/data", 0755);
-    const char *devs[] = { "/dev/vda", "/dev/nvme0n1", "/dev/sda", "/dev/vdb", NULL };
+    /* The data volume on our own disk image is the second partition; a plain
+     * unpartitioned disk (a USB stick, say) is the whole device. Try the data
+     * partition first so an installed system never mounts its boot partition as
+     * /data, then partition 1 (a single-partition disk), then whole devices. */
+    const char *devs[] = {
+        "/dev/vda2", "/dev/nvme0n1p2", "/dev/sda2", "/dev/sdb2", "/dev/vdb2",
+        "/dev/vda1", "/dev/nvme0n1p1", "/dev/sda1", "/dev/sdb1", "/dev/vdb1",
+        "/dev/vda",  "/dev/nvme0n1",   "/dev/sda",  "/dev/sdb",  "/dev/vdb",
+        NULL
+    };
     int seen = 0, err = 0;
     for (int attempt = 0; attempt < 5 && !persistent; attempt++) {
         for (int i = 0; devs[i] && !persistent; i++) {
