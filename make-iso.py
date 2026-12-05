@@ -33,7 +33,7 @@ def read_os_version(version_header):
     import re
     with open(version_header, encoding="utf-8") as f:
         source = f.read()
-    match = re.search(r'^\\s*#define\\s+OS_VERSION\\s+"([^"]+)"', source, re.MULTILINE)
+    match = re.search(r'^\s*#define\s+OS_VERSION\s+"([^"]+)"', source, re.MULTILINE)
     if not match:
         sys.exit(f"error: OS_VERSION not found in {version_header}")
     version = match.group(1)
@@ -47,7 +47,7 @@ def iso_filename(version):
 
 LIMINE_CONF = f"""timeout: 3
 
-/Magnesium OS v.A2
+/Magnesium OS {version}
     protocol: linux
     path: boot():/boot/bzImage
     cmdline: {KERNEL_CMDLINE}
@@ -72,7 +72,7 @@ def fetch_limine(cache_dir):
     return cache_dir
 
 
-def build_iso(kernel, initrd, limine_dir, out):
+def build_iso(kernel, initrd, limine_dir, out, version):
     import pycdlib
 
     def read(path):
@@ -80,7 +80,7 @@ def build_iso(kernel, initrd, limine_dir, out):
             return f.read()
 
     iso = pycdlib.PyCdlib()
-    iso.new(joliet=True, rock_ridge="1.09", vol_ident=VOLUME_ID)
+    iso.new(joliet=True, rock_ridge="1.09", vol_ident=("MAGNESIUM_" + version.replace(".", "_").upper())[:32])
 
     # Directories (ISO 9660 names, Rock Ridge and Joliet names for the real ones).
     iso.add_directory("/BOOT", rr_name="boot", joliet_path="/boot")
@@ -133,7 +133,7 @@ def main():
         sys.exit("error: pycdlib is missing; install it with: pip install pycdlib")
 
     limine_dir = fetch_limine(args.limine_cache)
-    build_iso(args.kernel, args.initrd, limine_dir, args.out)
+    build_iso(args.kernel, args.initrd, limine_dir, args.out, version)
     print(f"Wrote {args.out} ({os.path.getsize(args.out) // 1024} KiB)")
 
 
