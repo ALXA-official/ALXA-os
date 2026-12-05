@@ -74,13 +74,16 @@ jobs:
         run: |
           python3 -m pip install --break-system-packages pycdlib
           python3 make-iso.py
+          ISO_VERSION="$(sed -n 's/^#define OS_VERSION *"\\([^"]*\\)".*/\\1/p' version.h)"
+          test -n "$ISO_VERSION"
+          echo "ISO_FILE=magnesium-os-$ISO_VERSION.iso" >> "$GITHUB_ENV"
 
       - name: Upload bootable ISO
         if: success()
         uses: actions/upload-artifact@v4
         with:
           name: magnesium-os-iso
-          path: magnesium-os-v.A2.iso
+          path: ${{ env.ISO_FILE }}
           if-no-files-found: error
 
       - name: Upload build outputs

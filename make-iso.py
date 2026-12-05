@@ -28,7 +28,22 @@ LIMINE_URL = f"https://codeload.github.com/limine-bootloader/limine/tar.gz/{LIMI
 LIMINE_FILES = ["limine-bios-cd.bin", "limine-bios.sys", "limine-uefi-cd.bin", "BOOTX64.EFI"]
 
 KERNEL_CMDLINE = "console=ttyS0 console=tty0"
-VOLUME_ID = "MAGNESIUM_A2"
+def read_os_version(version_header):
+    """Read OS_VERSION from the project's single-source version header."""
+    import re
+    with open(version_header, encoding="utf-8") as f:
+        source = f.read()
+    match = re.search(r'^\\s*#define\\s+OS_VERSION\\s+"([^"]+)"', source, re.MULTILINE)
+    if not match:
+        sys.exit(f"error: OS_VERSION not found in {version_header}")
+    version = match.group(1)
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", version):
+        sys.exit(f"error: unsafe OS_VERSION value: {version!r}")
+    return version
+
+
+def iso_filename(version):
+    return f"magnesium-os-{version}.iso"
 
 LIMINE_CONF = f"""timeout: 3
 
@@ -103,7 +118,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("-k", "--kernel", default=os.path.join(here, "bzImage"))
     ap.add_argument("-i", "--initrd", default=os.path.join(here, "initramfs.gz"))
-    ap.add_argument("-o", "--out", default=os.path.join(here, "magnesium-os-v.A2.iso"))
+    version = read_os_version(os.path.join(here, "version.h"))
+    ap.add_argument("-o", "--out", default=os.path.join(here, iso_filename(version)))
     ap.add_argument("--limine-cache", default=os.path.join(here, "build", "limine"))
     args = ap.parse_args()
 
