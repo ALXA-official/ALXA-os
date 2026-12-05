@@ -72,7 +72,7 @@ jobs:
 
       - name: Build bootable BIOS + UEFI ISO
         run: |
-          python3 -m pip install --user pycdlib
+          python3 -m pip install --break-system-packages pycdlib
           python3 make-iso.py
 
       - name: Upload bootable ISO
