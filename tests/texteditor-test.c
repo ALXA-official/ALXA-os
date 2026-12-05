@@ -109,6 +109,8 @@ int main(void) {
     /* Oversized and unreadable files must not replace the current document. */
     doc_reset();
     type("keep this document");
+    /* This section tests I/O failures, not the separate unsaved-changes guard. */
+    dirty = 0;
     const char *large_path = "/tmp/magnesium-texteditor-test-data/too-large.txt";
     FILE *large = fopen(large_path, "wb");
     CHECK(large != NULL);
