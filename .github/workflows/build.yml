@@ -74,9 +74,18 @@ jobs:
         run: |
           python3 -m pip install --break-system-packages pycdlib
           python3 make-iso.py
-          ISO_VERSION="$(sed -n 's/^#define OS_VERSION *"\\([^"]*\\)".*/\\1/p' version.h)"
-          test -n "$ISO_VERSION"
-          echo "ISO_FILE=magnesium-os-$ISO_VERSION.iso" >> "$GITHUB_ENV"
+          ISO_FILE="$(python3 - <<'PY'
+          import re
+          with open("version.h", encoding="utf-8") as f:
+              source = f.read()
+          match = re.search(r'^\s*#define\s+OS_VERSION\s+"([^"]+)"', source, re.MULTILINE)
+          if not match:
+              raise SystemExit("OS_VERSION not found in version.h")
+          print(f"magnesium-os-{match.group(1)}.iso")
+          PY
+          )"
+          test -f "$ISO_FILE"
+          echo "ISO_FILE=$ISO_FILE" >> "$GITHUB_ENV"
 
       - name: Upload bootable ISO
         if: success()

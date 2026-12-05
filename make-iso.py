@@ -45,12 +45,12 @@ def read_os_version(version_header):
 def iso_filename(version):
     return f"magnesium-os-{version}.iso"
 
-LIMINE_CONF = f"""timeout: 3
+LIMINE_CONF = """timeout: 3
 
 /Magnesium OS {version}
     protocol: linux
     path: boot():/boot/bzImage
-    cmdline: {KERNEL_CMDLINE}
+    cmdline: console=ttyS0 console=tty0
     module_path: boot():/boot/initramfs.gz
 """
 
@@ -92,7 +92,7 @@ def build_iso(kernel, initrd, limine_dir, out, version):
         iso.add_fp(io.BytesIO(data), len(data), iso_path=iso_path,
                    rr_name=rr_name, joliet_path=joliet_path)
 
-    add_file(LIMINE_CONF.encode(), "/BOOT/LIMINE/LIMINE.CFG;1", "limine.conf", "/boot/limine/limine.conf")
+    add_file(LIMINE_CONF.format(version=version).encode(), "/BOOT/LIMINE/LIMINE.CFG;1", "limine.conf", "/boot/limine/limine.conf")
     add_file(read(os.path.join(limine_dir, "limine-bios.sys")), "/BOOT/LIMINE/LIMINE_B.SYS;1",
              "limine-bios.sys", "/boot/limine/limine-bios.sys")
     add_file(read(os.path.join(limine_dir, "limine-bios-cd.bin")), "/BOOT/LIMINE/LIMINE_B.BIN;1",
