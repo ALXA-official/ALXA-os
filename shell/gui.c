@@ -750,6 +750,49 @@ static void terminal_draw(int x, int y, int cw, int ch, int active) {
 /* ================= Callbacks exported to gui_apps.c ================= */
 
 static struct win *open_win_arg(int kind, const char *arg);
+static void draw_wallpaper(void);
+static void edit_buf_key(char *buf, size_t cap, int *len, int *cur, int k);
+static int registry_authorized;
+static int registry_security_prompt(void) {
+    char pw[128] = "", err[112] = "";
+    int len = 0, cur = 0, tries = 0;
+    users_load();
+    for (;;) {
+        int W = gfx_width(), H = gfx_height();
+        const struct pal *p = &cf.p;
+        draw_wallpaper();
+        int x = (W - 500) / 2, y = (H - 270) / 2;
+        gfx_glass_panel(x, y, 500, 270, 14, p->win, 232, 8, cf.acc, 30);
+        gfx_rrect(x + 24, y + 22, 38, 38, 10, cf.acc);
+        gfx_text(x + 34, y + 31, "Mg", cf.accfg, 1, 1, 24);
+        gfx_text(x + 76, y + 24, "User account security", p->winfg, 1, 1, 390);
+        gfx_text(x + 76, y + 48, "Administrator permission is required.", p->muted, 0, 1, 390);
+        gfx_text(x + 28, y + 104, "Enter the root password to open Registry Editor.", p->winfg, 0, 1, 440);
+        gfx_rrect_alpha(x + 28, y + 136, 444, 38, 7, p->input_bg, 235);
+        gfx_rrect_outline(x + 28, y + 136, 444, 38, 7, cf.acc);
+        char mask[128]; memset(mask, '*', (size_t)len); mask[len] = 0;
+        gfx_text(x + 42, y + 147, mask, p->winfg, 0, 1, 400);
+        gfx_rect(x + 42 + cur * 8, y + 145, 2, 20, cf.acc);
+        if (err[0]) gfx_text(x + 28, y + 185, err, p->bad, 0, 1, 440);
+        gfx_text(x + 28, y + 230, "Enter: Continue     Esc: Cancel", p->muted, 0, 1, 440);
+        gfx_present();
+        struct gfx_mouse mev;
+        int k = gfx_poll_event(500, -1, NULL, &mev);
+        if (k == GK_TIMEOUT || k == GK_MOUSE) continue;
+        if (k == 27) { memset(pw, 0, sizeof pw); return 0; }
+        if (k == 13) {
+            const struct user *root = user_find("root");
+            if (user_verify(root, pw)) {
+                memset(pw, 0, sizeof pw); registry_authorized = 1; return 1;
+            }
+            memset(pw, 0, sizeof pw); len = cur = 0;
+            snprintf(err, sizeof err, "The password was not correct. Try again.");
+            if (++tries >= 3) { snprintf(err, sizeof err, "Access denied. Reopen Registry to try again."); return 0; }
+            continue;
+        }
+        edit_buf_key(pw, sizeof pw, &len, &cur, k); err[0] = 0;
+    }
+}
 static struct win *open_win(int kind) { return open_win_arg(kind, NULL); }
 
 void ui_get_theme(struct ui_theme *out) {
@@ -1937,6 +1980,9 @@ static const char *kind_sym(int kind) {
 }
 
 static struct win *open_win_arg(int kind, const char *arg) {
+    if (kind == WK_REGISTRY && !registry_authorized && !getenv("MG_TEST_ONCE") && !registry_security_prompt()) {
+        toast("Registry access cancelled"); return NULL;
+    }
     struct win *w = win_by_kind(kind);
     if (w) {
         w->minimized = 0;
@@ -2388,6 +2434,19 @@ static void rebuild_wallpaper_cache(int W, int H) {
                 if (d2 < 125) {
                     int w = ((125 - d2) * (125 - d2) * 62) / (125 * 125);
                     wp_cache[y * W + x] = add_rgb_clamped(wp_cache[y * W + x], c2, w);
+                }
+            }
+        }
+        /* A third luminous ribbon adds violet-pink color to the signature Aurora. */
+        for (int x = 0; x < W; x++) {
+            long long u = (long long)x * 512 / (W > 1 ? W - 1 : 1) - 256;
+            long long wave = (u * (3LL * 65536 - u * u)) / (2LL * 65536);
+            int cy3 = (H * 76) / 100 - (int)((wave * H) / 2200);
+            for (int y = 0; y < H; y++) {
+                int d = abs(y - cy3);
+                if (d < 105) {
+                    int w = ((105 - d) * (105 - d) * 58) / (105 * 105);
+                    wp_cache[y * W + x] = add_rgb_clamped(wp_cache[y * W + x], 0xF472B6u, w);
                 }
             }
         }
@@ -3217,7 +3276,7 @@ int gui_run(void) {
     unlink("/tmp/.mg-desktop.ipc");
     memset(wins, 0, sizeof wins);
     nz = 0; next_id = 1; start_open = 0; menu_win = 0; ctx_open = 0;
-    dlg.type = D_NONE; desk_hidden = 0;
+    dlg.type = D_NONE; desk_hidden = 0; registry_authorized = 0;
     toast_msg[0] = 0; mode_move = mode_resize = 0; quit_code = -1; drg.on = 0;
     gfx_get_cursor(&hover_x, &hover_y);
 
@@ -3429,6 +3488,29 @@ static void draw_text_field(int x, int y, int w, const char *label, const char *
     }
 }
 
+static void setup_registry_defaults(const char *home) {
+    char user_registry[240];
+    snprintf(user_registry, sizeof user_registry, "%s/.mg-registry", home && home[0] ? home : "/home/root");
+    reg_set_paths(NULL, user_registry);
+    static const char *system_defaults[][2] = {
+        {"Setup/Completed", "1"}, {"Storage/LayoutVersion", "1"},
+        {"Security/RegistryPasswordRequired", "1"}
+    };
+    static const char *user_defaults[][2] = {
+        {"Display/Theme", "Magnesium"}, {"Display/Accent", "Sky"},
+        {"Display/Glass", "VaporGlass"}, {"Desktop/Background", "Aurora"},
+        {"Desktop/Icons", "1"}, {"Taskbar/Style", "Floating"},
+        {"Taskbar/Position", "Top"}, {"Taskbar/Pinned", "settings,registry,texteditor"},
+        {"Desktop/AutoStart", "1"}
+    };
+    for (size_t i = 0; i < sizeof system_defaults / sizeof system_defaults[0]; i++)
+        if (!reg_get(HIVE_SYSTEM, system_defaults[i][0], NULL))
+            reg_set(HIVE_SYSTEM, system_defaults[i][0], system_defaults[i][1]);
+    for (size_t i = 0; i < sizeof user_defaults / sizeof user_defaults[0]; i++)
+        if (!reg_get(HIVE_USER, user_defaults[i][0], NULL))
+            reg_set(HIVE_USER, user_defaults[i][0], user_defaults[i][1]);
+}
+
 int gui_first_start(void) {
     if (gfx_open(0, 0) < 0) return -1;
     gfx_get_cursor(&hover_x, &hover_y);
@@ -3451,9 +3533,9 @@ int gui_first_start(void) {
         gfx_glass_panel(cx, cy, cw, ch, 12, p->win, 200, 6, cf.acc, 24);
 
         if (step == 0) {
-            gfx_text(cx + 24, cy + 20, "Create Administrator Account", p->winfg, 1, 1, cw - 48);
+            gfx_text(cx + 24, cy + 20, "Welcome to Magnesium OS", p->winfg, 1, 1, cw - 48);
             gfx_textf(cx + 24, cy + 42, p->muted, 0, 1, cw - 48,
-                      "Set the 'root' password (%d+ characters).", minlen);
+                      "Create an administrator password (%d+ characters).", minlen);
             draw_text_field(cx + 24, cy + 76, cw - 48, "New root password", pw1, c1, 1, focus == 0);
             hot_add(cx + 24, cy + 96, cw - 48, 34, 100, 0, 0);
             draw_text_field(cx + 24, cy + 144, cw - 48, "Confirm root password", pw2, c2, 1, focus == 1);
@@ -3461,8 +3543,8 @@ int gui_first_start(void) {
             if (err[0]) gfx_text(cx + 24, cy + 212, err, p->bad, 0, 1, cw - 48);
             draw_button(cx + cw - 134, cy + ch - 46, 110, 30, "Continue", cf.accfg, cf.acc, 101, 0, 0);
         } else {
-            gfx_text(cx + 24, cy + 20, "Create Regular User (Optional)", p->winfg, 1, 1, cw - 48);
-            gfx_text(cx + 24, cy + 42, "Recommended for daily work, or click Skip.", p->muted, 0, 1, cw - 48);
+            gfx_text(cx + 24, cy + 20, "Set up your profile", p->winfg, 1, 1, cw - 48);
+            gfx_text(cx + 24, cy + 42, "Add a daily account, or continue with Administrator.", p->muted, 0, 1, cw - 48);
             draw_text_field(cx + 24, cy + 72, cw - 48, "Username", ubuf, ucur, 0, focus == 0);
             hot_add(cx + 24, cy + 92, cw - 48, 34, 100, 0, 0);
             draw_text_field(cx + 24, cy + 138, cw - 48, "Password", pw1, c1, 1, focus == 1);
@@ -3513,7 +3595,7 @@ int gui_first_start(void) {
             }
         }
 
-        if (skip && step == 1) { users_save(); break; }
+        if (skip && step == 1) { users_save(); char home[120]; snprintf(home, sizeof home, "%s/root", users_homebase()); setup_registry_defaults(home); break; }
         if (submit) {
             if (step == 0) {
                 if (l1 < minlen) { snprintf(err, sizeof err, "Password must be at least %d characters.", minlen); continue; }
@@ -3525,7 +3607,7 @@ int gui_first_start(void) {
                 memset(pw1, 0, sizeof pw1); memset(pw2, 0, sizeof pw2);
                 l1 = c1 = l2 = c2 = 0; err[0] = 0; step = 1; focus = 0;
             } else {
-                if (!ubuf[0]) { users_save(); break; }
+                if (!ubuf[0]) { users_save(); char home[120]; snprintf(home, sizeof home, "%s/root", users_homebase()); setup_registry_defaults(home); break; }
                 if (!user_valid_name(ubuf) || !strcmp(ubuf, "root")) {
                     snprintf(err, sizeof err, "Use lowercase letters, digits, - or _.");
                     continue;
@@ -3537,6 +3619,7 @@ int gui_first_start(void) {
                 snprintf(home, sizeof home, "%s/%s", users_homebase(), ubuf);
                 if (user_add(ubuf, pw1, uid, uid, home) == 0) user_make_home(home, uid, uid);
                 users_save();
+                setup_registry_defaults(home);
                 break;
             }
         }

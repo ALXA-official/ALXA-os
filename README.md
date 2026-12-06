@@ -109,9 +109,23 @@ To keep them, attach a `disk.img` as a second drive, as `run-qemu.sh` does.
 5. `passwd` changes your own password (it is a small setuid-root helper).
    Root can use `adduser NAME`, `deluser [-r] NAME`, `users`, `chown`.
 
+## Setup, security and storage layout
+
+The graphical first-start wizard saves its selected desktop defaults to the System and
+User registry hives on the persistent data disk. Registry Editor asks for the
+administrator (root) password in a **User account security** elevation screen.
+The default desktop uses the Magnesium VaporGlass theme, a floating top dock,
+and Settings, Registry and Text Editor shortcuts.
+
+Persistent storage is organized under `/data`: `etc/` for system accounts and
+the System registry, `home/` for user profiles and per-user registries,
+`programs/` and `bin/` for installed software, plus `config/`, `cache/`,
+`log/` and `media/` for their respective data. The ISO itself remains
+read-only; attach the generated `disk.img` to retain changes across boots.
+
 ## Saving to disk
 
-`disk.img` is a blank 32 MB ext2 disk. When it is attached (`run-qemu.sh` does
+`disk.img` is a blank 512 MB ext2 disk. When it is attached (`run-qemu.sh` does
 this automatically), Magnesium OS mounts it on `/data` and keeps your **accounts,
 home folders and installed programs** there, so they survive reboots.
 Without a disk everything lives in RAM and is lost on reboot.
