@@ -454,9 +454,17 @@ static void describe_driver(const char *drv, int backend, char *out, size_t n) {
 
 int gfx_is_local_vt(void) {
     if (getenv("MG_TEST_FB")) return 1;
+
+    /* Only use the graphical login on a Linux virtual terminal (tty0, tty1,
+       ...). A serial console can also accept KDGETMODE on some QEMU setups,
+       but it must keep the text login prompt for automated/headless boots. */
+    char *tty = ttyname(0);
+    if (!tty || strncmp(tty, "/dev/tty", 8) != 0 ||
+        tty[8] < '0' || tty[8] > '9')
+        return 0;
+
     long mode = 0;
-    if (ioctl(0, KDGETMODE, &mode) == 0) return 1;
-    return 0;
+    return ioctl(0, KDGETMODE, &mode) == 0;
 }
 
 /* ---------- DRM/KMS helpers ---------- */

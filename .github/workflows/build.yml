@@ -38,7 +38,7 @@ jobs:
             -append "vga=792 nomodeset console=ttyS0 console=tty0" \
             -vga std -display none -serial file:boot-basic.log -m 256M \
             -nic user,model=virtio-net-pci \
-            -drive file=disk.img,if=virtio,format=raw || true
+            -drive file=disk.img,if=virtio,format=raw -snapshot || true
           cat boot-basic.log
           grep -q "Magnesium OS.*Basic-Display.*driver=simpledrm" boot-basic.log
 
