@@ -1,5 +1,8 @@
 name: Build Magnesium OS
 
+permissions:
+  contents: write
+
 on:
   push:
     branches: [main]
@@ -94,6 +97,23 @@ jobs:
           name: magnesium-os-iso
           path: ${{ env.ISO_FILE }}
           if-no-files-found: error
+
+      - name: Publish v.A3 download release
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v.A3
+          target_commitish: main
+          name: Magnesium OS v.A3
+          body: |
+            Magnesium OS v.A3 — VaporGlass desktop, Registry elevation,
+            first-start registry persistence, and 512 MB persistent data disk.
+            Download the ISO and the matching disk image for persistent settings.
+          prerelease: true
+          files: |
+            ${{ env.ISO_FILE }}
+            disk.img
+          fail_on_unmatched_files: true
 
       - name: Upload build outputs
         if: always()

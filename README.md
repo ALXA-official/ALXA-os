@@ -109,6 +109,13 @@ To keep them, attach a `disk.img` as a second drive, as `run-qemu.sh` does.
 5. `passwd` changes your own password (it is a small setuid-root helper).
    Root can use `adduser NAME`, `deluser [-r] NAME`, `users`, `chown`.
 
+## Downloads
+
+The current bootable ISO and its matching persistent data disk are published
+on the [Magnesium OS v.A3 release](https://github.com/ALXA-official/ALXA-OS/releases/tag/v.A3).
+Download both `magnesium-os-v.A3.iso` and `disk.img` if you want accounts and
+settings to persist between boots.
+
 ## Setup, security and storage layout
 
 The graphical first-start wizard saves its selected desktop defaults to the System and
