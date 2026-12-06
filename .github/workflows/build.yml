@@ -61,30 +61,6 @@ jobs:
           grep -q "virtio_net" boot-net.log
           grep -q "10.0.2.15" boot-net.log
 
-      - name: DEBUG surface net test log as annotations
-        if: always()
-        run: |
-          python3 - <<'PY'
-          import os
-          p = "boot-net.log"
-          if not os.path.exists(p):
-              print("::warning title=no-log::boot-net.log was not produced")
-              raise SystemExit(0)
-          data = open(p, "rb").read().decode("utf-8", "replace")
-          lines = data.splitlines()
-          def esc(s):
-              return s.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-          marks = ["First start", "magnesium login:", "Kernel panic", "Attempted to kill init",
-                   "Welcome", "10.0.2.15", "virtio_net", "DHCP", "New password", "Username"]
-          digest = " | ".join(f"{m}={data.count(m)}" for m in marks)
-          print("::warning title=digest::" + esc(digest)[:900])
-          print("::warning title=lines::" + esc(f"lines={len(lines)} bytes={len(data)}"))
-          tail = "\n".join(lines[-18:])
-          print("::warning title=tail::" + esc(tail)[:900])
-          head = "\n".join(lines[:14])
-          print("::warning title=head::" + esc(head)[:900])
-          PY
-
       - name: Full system test (accounts, permissions, saving to disk)
         continue-on-error: true
         run: ./tests/vm-test.sh
