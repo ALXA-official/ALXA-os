@@ -132,7 +132,7 @@ read-only; attach the generated `disk.img` to retain changes across boots.
 
 ## Saving to disk
 
-`disk.img` is a blank 512 MB ext2 disk. When it is attached (`run-qemu.sh` does
+`disk.img` is a blank 10 MB ext2 disk. When it is attached (`run-qemu.sh` does
 this automatically), Magnesium OS mounts it on `/data` and keeps your **accounts,
 home folders and installed programs** there, so they survive reboots.
 Without a disk everything lives in RAM and is lost on reboot.
@@ -277,3 +277,12 @@ VirtIO-GPU KMS modes on every push.
 - "Linux" is a trademark of Linus Torvalds. Magnesium OS is an independent project
   and is not affiliated with or endorsed by the Linux kernel project or the
   Linux Foundation.
+
+
+## Bundled font files
+
+On first boot with a persistent data disk, Magnesium OS copies three small BDF
+font resources into `/data/fonts`: **Magnesium Pixel**, **Magnesium Pixel Bold**
+and **Magnesium Pixel Slim**. They are stored as editable bitmap-font files.
+The current desktop renderer still uses its built-in 8×16 font; selecting and
+rendering external font files is not implemented yet.

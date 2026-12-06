@@ -98,16 +98,16 @@ jobs:
           path: ${{ env.ISO_FILE }}
           if-no-files-found: error
 
-      - name: Publish v.A3 download release
+      - name: Publish v.A4 download release
         if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v.A3
+          tag_name: v.A4
           target_commitish: main
-          name: Magnesium OS v.A3
+          name: Magnesium OS v.A4
           body: |
-            Magnesium OS v.A3 — VaporGlass desktop, Registry elevation,
-            first-start registry persistence, and 512 MB persistent data disk.
+            Magnesium OS v.A4 — squared-off UI, redesigned alert buttons, font resources,
+            Registry elevation, and 10 MB persistent data disk.
             Download the ISO and the matching disk image for persistent settings.
           prerelease: true
           overwrite_files: true

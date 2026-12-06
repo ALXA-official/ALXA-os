@@ -41,6 +41,27 @@
 
 static int persistent;           /* 1 when the data disk is mounted on /data */
 
+static void copy_font_asset(const char *src, const char *dst) {
+    if (access(dst, F_OK) == 0) return;
+    int in = open(src, O_RDONLY);
+    if (in < 0) return;
+    int out = open(dst, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (out < 0) { close(in); return; }
+    char buf[2048];
+    ssize_t n;
+    while ((n = read(in, buf, sizeof buf)) > 0) {
+        ssize_t off = 0;
+        while (off < n) {
+            ssize_t w = write(out, buf + off, (size_t)(n - off));
+            if (w <= 0) { close(in); close(out); return; }
+            off += w;
+        }
+    }
+    close(in);
+    close(out);
+}
+
+
 static void mount_disk(void) {
     mkdir("/data", 0755);
     const char *devs[] = { "/dev/vda", "/dev/nvme0n1", "/dev/sda", "/dev/vdb", NULL };
@@ -71,6 +92,10 @@ static void mount_disk(void) {
         mkdir("/data/cache", 0755);
         mkdir("/data/log", 0755);
         mkdir("/data/media", 0755);
+        mkdir("/data/fonts", 0755);
+        copy_font_asset("/share/fonts/Magnesium-Pixel.bdf", "/data/fonts/Magnesium-Pixel.bdf");
+        copy_font_asset("/share/fonts/Magnesium-Pixel-Bold.bdf", "/data/fonts/Magnesium-Pixel-Bold.bdf");
+        copy_font_asset("/share/fonts/Magnesium-Pixel-Slim.bdf", "/data/fonts/Magnesium-Pixel-Slim.bdf");
     }
 }
 

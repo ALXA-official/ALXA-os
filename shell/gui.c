@@ -278,11 +278,11 @@ static void load_cfg(void) {
     if (bl < 0) bl = 2;
     static const int blur_px[4] = { 0, 3, 6, 10 };
     cf.blur_r = (cf.glass_mode == 3) ? 0 : (cf.glass_mode == 2 ? blur_px[bl] / 2 : blur_px[bl]);
-    cf.sheen  = (cf.glass_mode == 0) ? 34 : (cf.glass_mode == 2 ? 18 : 0);
+    cf.sheen  = (cf.glass_mode == 0) ? 12 : (cf.glass_mode == 2 ? 6 : 0);
 
-    cf.radius = reg_eff_int("Display/CornerRadius", t == 7 ? 4 : 10);
+    cf.radius = reg_eff_int("Display/CornerRadius", 2);
     if (cf.radius < 0) cf.radius = 0;
-    if (cf.radius > 16) cf.radius = 16;
+    if (cf.radius > 3) cf.radius = 3;
 
     int fm_idx = opt_index(FONT_LIST, reg_eff("Display/FontSmoothing", "Smooth"));
     cf.font_mode = fm_idx < 0 ? GFX_FONT_SMOOTH : fm_idx;
@@ -943,15 +943,9 @@ static void dlg_open(int type, int purpose, const char *title, const char *msg, 
 
 static void draw_button(int x, int y, int w, int h, const char *label, uint32_t fg, uint32_t bg, int act, int a, int b) {
     int hov = hover_in(x, y, w, h);
-    uint32_t fillc = bg;
-    if (hov) {
-        int r = ((bg >> 16) & 255) + 20; if (r > 255) r = 255;
-        int g = ((bg >> 8) & 255) + 20;  if (g > 255) g = 255;
-        int bl = (bg & 255) + 20;        if (bl > 255) bl = 255;
-        fillc = ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)bl;
-    }
-    int rad = cf.radius > 7 ? 7 : cf.radius;
-    gfx_rrect(x, y, w, h, rad, fillc);
+    uint32_t fillc = hov ? (bg ^ 0x101010u) : bg;
+    gfx_rect(x, y, w, h, fillc);
+    gfx_rect_outline(x, y, w, h, cf.p.border);
     int tw = gfx_text_width(label, 1);
     gfx_text(x + (w - tw) / 2, y + (h - 16) / 2, label, fg, 1, 1, w - 8);
     if (act) hot_add(x, y, w, h, act, a, b);
@@ -962,39 +956,47 @@ static void draw_dialog(void) {
     int W = gfx_width(), H = gfx_height();
     const struct pal *p = &cf.p;
     reset_ui_clip();
-    gfx_rect_alpha(0, 0, W, H, 0x000000, 115);
+    gfx_rect_alpha(0, 0, W, H, 0x000000, 125);
     hot_add(0, 0, W, H, A_NONE, 0, 0);
 
     int w = W - 40 < 480 ? W - 40 : 480;
-    int h = dlg.type == D_INPUT ? 188 : 148;
+    int h = dlg.type == D_INPUT ? 194 : 158;
     int x = (W - w) / 2, y = (H - h) / 2;
+    int footer_h = 40;
+    int by = y + h - footer_h;
     cur_wid = 0;
 
-    gfx_shadow(x, y, w, h, cf.radius);
-    gfx_glass_panel(x, y, w, h, cf.radius, p->win, cf.glass_alpha, cf.blur_r, cf.acc, cf.sheen);
-    gfx_rrect_alpha(x + 1, y + 1, w - 2, 34, cf.radius, cf.acc, 215);
-    gfx_text(x + 16, y + 9, dlg.title, cf.accfg, 1, 1, w - 32);
-    gfx_text(x + 16, y + 50, dlg.msg, p->winfg, 0, 1, w - 32);
+    /* Flat, square alert panel: title/content above a fixed bottom action row. */
+    gfx_rect(x, y, w, h, p->win);
+    gfx_rect_outline(x, y, w, h, p->border);
+    gfx_text(x + 16, y + 14, dlg.title, p->winfg, 1, 1, w - 32);
+    gfx_rect(x + 1, y + 37, w - 2, 1, p->border);
+    gfx_text(x + 16, y + 52, dlg.msg, p->winfg, 0, 1, w - 32);
 
     if (dlg.type == D_INPUT) {
-        int ix = x + 16, iy = y + 80, iw = w - 32, ih = 32;
-        gfx_rrect(ix, iy, iw, ih, 6, p->input_bg);
-        gfx_rrect_outline(ix, iy, iw, ih, 6, cf.acc);
+        int ix = x + 16, iy = y + 88, iw = w - 32, ih = 30;
+        gfx_rect(ix, iy, iw, ih, p->input_bg);
+        gfx_rect_outline(ix, iy, iw, ih, p->border);
         int maxchars = (iw - 20) / 8;
         int start = dlg.cur > maxchars ? dlg.cur - maxchars : 0;
-        gfx_text(ix + 10, iy + 8, dlg.buf + start, p->winfg, 0, 1, iw - 20);
+        gfx_text(ix + 10, iy + 7, dlg.buf + start, p->winfg, 0, 1, iw - 20);
         int cx = ix + 10 + (dlg.cur - start) * 8;
-        gfx_rect(cx, iy + 7, 2, 18, cf.acc);
+        gfx_rect(cx, iy + 6, 2, 18, cf.acc);
     }
 
-    int by = y + h - 42;
-    const char *okl = dlg.type == D_CONFIRM ? "Yes" : "OK";
-    if (dlg.type != D_INFO) {
-        const char *cl = dlg.type == D_CONFIRM ? "No" : "Cancel";
-        draw_button(x + w - 102, by, 86, 28, cl, p->winfg, p->titleoff, A_DLG_CANCEL, 0, 0);
-        draw_button(x + w - 198, by, 86, 28, okl, cf.accfg, cf.acc, A_DLG_OK, 0, 0);
+    gfx_rect(x + 1, by, w - 2, 1, p->border);
+    if (dlg.type == D_INFO) {
+        draw_button(x + 1, by + 1, w - 2, footer_h - 2, "OK",
+                    cf.accfg, cf.acc, A_DLG_OK, 0, 0);
     } else {
-        draw_button(x + w - 102, by, 86, 28, okl, cf.accfg, cf.acc, A_DLG_OK, 0, 0);
+        int left_w = (w - 2) / 2;
+        const char *left = dlg.type == D_CONFIRM ? "No" : "Cancel";
+        const char *right = dlg.type == D_CONFIRM ? "Yes" : "OK";
+        draw_button(x + 1, by + 1, left_w, footer_h - 2,
+                    left, p->winfg, p->win_alt, A_DLG_CANCEL, 0, 0);
+        gfx_rect(x + 1 + left_w, by + 1, 1, footer_h - 2, p->border);
+        draw_button(x + 2 + left_w, by + 1, w - left_w - 3, footer_h - 2,
+                    right, cf.accfg, cf.acc, A_DLG_OK, 0, 0);
     }
 }
 

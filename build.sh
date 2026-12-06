@@ -241,11 +241,11 @@ if zcat ../initramfs.gz | cpio -tv 2>/dev/null | awk '{print $3}' | grep -qv '^r
   echo "WARNING: some files in the image are not owned by root; check your cpio version."
 fi
 
-# 3) a blank 512 MB persistent data disk (ext2), used for saving files and accounts
+# 3) a compact 10 MB persistent data disk (ext2), used for saving files, fonts and accounts
 cd ..
 if command -v mke2fs >/dev/null 2>&1; then
   rm -f disk.img
-  truncate -s 512M disk.img
+  truncate -s 10M disk.img
   mke2fs -q -t ext2 -F -L MAGNESIUMDATA -E root_owner=0:0 disk.img
   echo "Done: bzImage + initramfs.gz + disk.img. Run ./run-qemu.sh"
 else
