@@ -1433,6 +1433,11 @@ void gfx_box(int x, int y, int w, int h, uint32_t rgb, int thick) {
     gfx_rect(x + w - thick, y + thick, thick, h - 2 * thick, rgb);
 }
 
+/* Draw a one-pixel, square-corner outline. */
+void gfx_rect_outline(int x, int y, int w, int h, uint32_t rgb) {
+    gfx_box(x, y, w, h, rgb, 1);
+}
+
 void gfx_line(int x0, int y0, int x1, int y1, uint32_t rgb, int thick) {
     if (thick < 1) thick = 1;
     int dx = x1 > x0 ? x1 - x0 : x0 - x1;

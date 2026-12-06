@@ -96,6 +96,7 @@ void gfx_vline(int x, int y, int h, uint32_t rgb);
 void gfx_line(int x0, int y0, int x1, int y1, uint32_t rgb, int thick);
 void gfx_circle(int cx, int cy, int r, uint32_t rgb, int fill);
 void gfx_box(int x, int y, int w, int h, uint32_t rgb, int thick);
+void gfx_rect_outline(int x, int y, int w, int h, uint32_t rgb);
 void gfx_rrect(int x, int y, int w, int h, int r, uint32_t rgb);
 void gfx_rrect_alpha(int x, int y, int w, int h, int r, uint32_t rgb, int alpha);
 void gfx_rrect_outline(int x, int y, int w, int h, int r, uint32_t rgb);
