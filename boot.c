@@ -66,7 +66,6 @@ static void mount_disk(void) {
         mkdir("/data/home", 0755);
         mkdir("/data/bin", 0755);
         mkdir("/data/programs", 0755);
-        mkdir("/data/registry", 0700);
         mkdir("/data/config", 0755);
         mkdir("/data/cache", 0755);
         mkdir("/data/log", 0755);

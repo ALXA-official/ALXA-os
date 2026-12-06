@@ -1980,7 +1980,7 @@ static const char *kind_sym(int kind) {
 }
 
 static struct win *open_win_arg(int kind, const char *arg) {
-    if (kind == WK_REGISTRY && !registry_authorized && !getenv("MG_TEST_ONCE") && !registry_security_prompt()) {
+    if (kind == WK_REGISTRY && !registry_authorized && !registry_security_prompt()) {
         toast("Registry access cancelled"); return NULL;
     }
     struct win *w = win_by_kind(kind);
