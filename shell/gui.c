@@ -753,6 +753,35 @@ static struct win *open_win_arg(int kind, const char *arg);
 static void draw_wallpaper(void);
 static void edit_buf_key(char *buf, size_t cap, int *len, int *cur, int k);
 static int registry_authorized;
+static int verify_root_password_privileged(const char *password) {
+    int fd[2];
+    if (pipe(fd) < 0) return 0;
+    pid_t pid = fork();
+    if (pid < 0) { close(fd[0]); close(fd[1]); return 0; }
+    if (pid == 0) {
+        close(fd[1]);
+        if (dup2(fd[0], STDIN_FILENO) < 0) _exit(126);
+        close(fd[0]);
+        execl("/sbin/mg-auth", "mg-auth", (char *)NULL);
+        _exit(127);
+    }
+    close(fd[0]);
+    char input[130];
+    size_t n = strlen(password);
+    if (n > sizeof input - 2) n = sizeof input - 2;
+    memcpy(input, password, n); input[n++] = '\n';
+    size_t off = 0;
+    while (off < n) {
+        ssize_t wr = write(fd[1], input + off, n - off);
+        if (wr <= 0) break;
+        off += (size_t)wr;
+    }
+    close(fd[1]);
+    memset(input, 0, sizeof input);
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    return off == n && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
 static int registry_security_prompt(void) {
     char pw[128] = "", err[112] = "";
     int len = 0, cur = 0, tries = 0;
@@ -781,8 +810,7 @@ static int registry_security_prompt(void) {
         if (k == GK_TIMEOUT || k == GK_MOUSE) continue;
         if (k == 27) { memset(pw, 0, sizeof pw); return 0; }
         if (k == 13) {
-            const struct user *root = user_find("root");
-            if (user_verify(root, pw)) {
+            if (verify_root_password_privileged(pw)) {
                 memset(pw, 0, sizeof pw); registry_authorized = 1; return 1;
             }
             memset(pw, 0, sizeof pw); len = cur = 0;

@@ -5,6 +5,7 @@
  * This one program is several things, chosen by the name it is started as:
  *   /init            the init system and login prompt
  *   /sbin/passwd     the setuid helper that lets users change their password
+ *   /sbin/mg-auth    the setuid helper that verifies administrator credentials
  */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -314,11 +315,13 @@ static void init_loop(void) {
 
 int main(int argc, char **argv) {
     const char *prog = base_name(argv[0]);
-    if (geteuid() != getuid()) {                     /* started setuid: only passwd is allowed */
-        if (strcmp(prog, "passwd")) { fputs("not permitted\n", stderr); return 1; }
-        return passwd_main(argc, argv);
+    if (geteuid() != getuid()) {                     /* only these two restricted setuid entry points */
+        if (!strcmp(prog, "passwd")) return passwd_main(argc, argv);
+        if (!strcmp(prog, "mg-auth")) return regauth_main(argc, argv);
+        fputs("not permitted\n", stderr); return 1;
     }
     if (!strcmp(prog, "passwd")) return passwd_main(argc, argv);
+    if (!strcmp(prog, "mg-auth")) return regauth_main(argc, argv);
 
     int pid1 = getpid() == 1;
     if (pid1) setup_system();

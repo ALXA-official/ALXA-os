@@ -226,6 +226,9 @@ mkdir -p rootfs/programs
 mkdir -p rootfs/sbin
 cp ../init rootfs/sbin/passwd
 chmod 4755 rootfs/sbin/passwd
+# Restricted setuid verifier used by the Registry's User account security prompt.
+cp ../init rootfs/sbin/mg-auth
+chmod 4755 rootfs/sbin/mg-auth
 # Anything in overlay/ is copied into the OS. Put programs in overlay/bin/ and
 # they become commands (they must be statically linked: Magnesium OS has no libraries).
 if [ -d ../overlay ]; then

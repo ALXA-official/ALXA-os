@@ -40,6 +40,7 @@ int read_password(const char *prompt, char *buf, size_t size);
 int ask_new_password(char *out, size_t size);  /* asks twice, checks policy */
 
 int passwd_main(int argc, char **argv);
+int regauth_main(int argc, char **argv);
 int cmd_adduser(int argc, char **argv);
 int cmd_deluser(int argc, char **argv);
 int cmd_users(int argc, char **argv);

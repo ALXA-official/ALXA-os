@@ -261,6 +261,25 @@ int ask_new_password(char *out, size_t size) {
     return -1;
 }
 
+/* ---------- restricted setuid helper: verify the administrator password ---------- */
+int regauth_main(int argc, char **argv) {
+    (void)argc; (void)argv;
+    if (geteuid() != 0) return 1;
+    clearenv();
+    users_autodetect_dir();
+    umask(077);
+    if (users_load() <= 0) return 1;
+    const struct user *root = user_find("root");
+    char pw[128];
+    ssize_t n = read(STDIN_FILENO, pw, sizeof pw - 1);
+    if (n <= 0) { memset(pw, 0, sizeof pw); return 1; }
+    pw[n] = 0;
+    while (n > 0 && (pw[n - 1] == '\n' || pw[n - 1] == '\r')) pw[--n] = 0;
+    int ok = user_verify(root, pw);
+    memset(pw, 0, sizeof pw);
+    return ok ? 0 : 1;
+}
+
 /* ---------- passwd helper (runs setuid root as /sbin/passwd) ---------- */
 
 int passwd_main(int argc, char **argv) {
