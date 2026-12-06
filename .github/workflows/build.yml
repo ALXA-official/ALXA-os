@@ -110,6 +110,7 @@ jobs:
             first-start registry persistence, and 512 MB persistent data disk.
             Download the ISO and the matching disk image for persistent settings.
           prerelease: true
+          overwrite_files: true
           files: |
             ${{ env.ISO_FILE }}
             disk.img
