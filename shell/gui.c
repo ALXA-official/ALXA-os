@@ -771,16 +771,19 @@ static int verify_root_password_privileged(const char *password) {
     if (n > sizeof input - 2) n = sizeof input - 2;
     memcpy(input, password, n); input[n++] = '\n';
     size_t off = 0;
+    void (*old_pipe)(int) = signal(SIGPIPE, SIG_IGN);
     while (off < n) {
         ssize_t wr = write(fd[1], input + off, n - off);
         if (wr <= 0) break;
         off += (size_t)wr;
     }
+    signal(SIGPIPE, old_pipe);
     close(fd[1]);
     memset(input, 0, sizeof input);
     int status = 0;
-    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
-    return off == n && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    pid_t waited;
+    do { waited = waitpid(pid, &status, 0); } while (waited < 0 && errno == EINTR);
+    return off == n && waited == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 static int registry_security_prompt(void) {
     char pw[128] = "", err[112] = "";
