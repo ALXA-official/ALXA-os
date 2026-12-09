@@ -27,6 +27,14 @@ jobs:
           gcc -std=gnu11 -Wall -I. -Ishell tests/texteditor-test.c -o /tmp/magnesium-texteditor-test
           /tmp/magnesium-texteditor-test
 
+      - name: Desktop render test (off-screen, host)
+        run: |
+          gcc -O2 -I. -Ishell tests/desktop-test.c shell/gui.c shell/icons.c \
+            shell/startmenu.c shell/texteditor.c gui_apps.c media_apps.c imgcodec.c \
+            cursorfile.c extapp.c net.c registry.c users.c line.c cmds.c shell.c \
+            editor.c gfx.c session/supervise.c -o /tmp/magnesium-desktop-test -lcrypt -lm
+          /tmp/magnesium-desktop-test
+
       - name: Build kernel + initramfs + disk
         run: |
           chmod +x build.sh run-qemu.sh run-web.sh tests/vm-test.sh
@@ -109,6 +117,13 @@ jobs:
             Magnesium OS v.A4 — squared-off UI, redesigned alert buttons, font resources,
             Registry elevation, and 10 MB persistent data disk.
             Download the ISO and the matching disk image for persistent settings.
+
+            This build adds the fast desktop: frames cost roughly a ninth of what they
+            did (wallpaper blit + cached VaporGlass blur), the desktop runs at 60 fps by
+            default, and Settings > Display gains a 200 fps preset and an Unlimited frame
+            rate checkbox plus a live frame draw time readout.
+            The shipped disk.img is now always built clean: boot tests no longer write to
+            it, so accounts and files save reliably on first start.
           prerelease: true
           overwrite_files: true
           files: |

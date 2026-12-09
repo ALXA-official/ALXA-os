@@ -129,10 +129,13 @@ void gfx_get_cursor(int *x, int *y);
  * argb == NULL restores the built-in arrow. Returns 0, or -1 if the image is too big. */
 int  gfx_cursor_set(const uint32_t *argb, int w, int h, int hot_x, int hot_y);
 int  gfx_cursor_is_custom(void);
-/* Refresh rate target (24..240 Hz): selects the matching display mode when the
- * hardware has one, and caps presentation to that rate. */
+/* Frame rate target: 24..240 caps presentation to that rate and selects the
+ * matching display mode when the hardware has one; 0 means unlimited (every
+ * finished frame is presented immediately). gfx_get_refresh() returns 0 when
+ * the desktop is running uncapped. */
 int  gfx_set_refresh(int hz);
 int  gfx_get_refresh(void);
+unsigned long long gfx_frame_count(void);   /* frames presented since start */
 
 /* Shell diagnostic command: `display` / `gpu` */
 int cmd_display(int argc, char **argv);
