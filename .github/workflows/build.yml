@@ -73,21 +73,6 @@ jobs:
         continue-on-error: true
         run: ./tests/vm-test.sh
 
-      - name: TEMP surface vm-test results
-        if: always()
-        run: |
-          python3 - <<'PY'
-          import os
-          for name in ("boot1.log", "boot2.log"):
-              if not os.path.exists(name):
-                  print(f"::warning title=missing::{name} not produced"); continue
-              data = open(name, "rb").read().decode("utf-8", "replace")
-              lines = [l for l in data.splitlines() if "desk.ppm" in l or "1440015" in l or "PASS:" in l or "FAIL:" in l]
-              msg = "\n".join(lines[-12:])
-              msg = msg.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
-              print(f"::warning title=vmtest {name}::" + msg[:900])
-          PY
-
       - name: Show test logs
         if: always()
         run: |
