@@ -98,6 +98,44 @@ jobs:
           test -f "$ISO_FILE"
           echo "ISO_FILE=$ISO_FILE" >> "$GITHUB_ENV"
 
+      - name: Check the ISO carries its licenses
+        run: |
+          python3 - <<'PY'
+          import os, sys
+          import pycdlib
+          iso = pycdlib.PyCdlib()
+          iso.open(os.environ["ISO_FILE"])
+          try:
+              names = set()
+              for _path, _dirs, files in iso.walk(iso_path="/LICENSES"):
+                  names.update(files)
+              required = {"NOTICE.TXT;1", "SOURCEOF.MD;1", "GPL2.TXT;1",
+                          "LGPL21.TXT;1", "LIMINE.TXT;1", "LUCIDE.TXT;1",
+                          "BUILD.SH;1", "KERNEL.CFG;1"}
+              missing = required - names
+              print(f"licenses in ISO ({len(names)} files):", " ".join(sorted(names)))
+              if missing:
+                  sys.exit("error: ISO is missing license files: " + ", ".join(sorted(missing)))
+              print("OK: notices, source offer and all license texts are on the medium")
+          finally:
+              iso.close()
+          PY
+
+      - name: Package notices and source bundle
+        run: |
+          BASE="${ISO_FILE%.iso}"
+          tar czf notices.tar.gz NOTICE SOURCE_OFFER.md LICENSE LICENSES
+          # Corresponding source: our userspace plus the exact kernel config. The
+          # kernel itself is unmodified upstream 6.12.1 (see SOURCE_OFFER.md).
+          tar czf source.tar.gz \
+            --exclude=./.git --exclude=./build --exclude='*.iso' --exclude='*.tar.gz' \
+            --exclude=./bzImage --exclude=./initramfs.gz --exclude=./disk.img \
+            --exclude=./init --exclude='*.log' --exclude='*.img' .
+          tar tzf notices.tar.gz | head -20
+          echo "NOTICES_FILE=notices.tar.gz" >> "$GITHUB_ENV"
+          echo "SOURCE_FILE=source.tar.gz" >> "$GITHUB_ENV"
+          ls -l notices.tar.gz source.tar.gz
+
       - name: Upload bootable ISO
         if: success()
         uses: actions/upload-artifact@v4
@@ -124,11 +162,19 @@ jobs:
             rate checkbox plus a live frame draw time readout.
             The shipped disk.img is now always built clean: boot tests no longer write to
             it, so accounts and files save reliably on first start.
+
+            Licensing: `notices.tar.gz` has the NOTICE, the written source offer and all
+            license texts (the same files are inside the ISO at `/licenses/` and in the
+            running system at `/share/licenses/`). `source.tar.gz` is the complete
+            userspace source with the exact `kernel.config`; the Linux kernel in the ISO
+            is unmodified upstream 6.12.1, GPL-2.0, source per SOURCE_OFFER.md.
           prerelease: true
           overwrite_files: true
           files: |
             ${{ env.ISO_FILE }}
             disk.img
+            notices.tar.gz
+            source.tar.gz
           fail_on_unmatched_files: true
 
       - name: Upload build outputs
@@ -141,6 +187,8 @@ jobs:
             initramfs.gz
             disk.img
             kernel.config
+            notices.tar.gz
+            source.tar.gz
             boot-basic.log
             boot-gpu.log
             boot1.log

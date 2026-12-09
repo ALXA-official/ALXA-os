@@ -5,3 +5,12 @@ initramfs.gz
 kernel.config
 disk.img
 *.iso
+# Release bundles made by the CI workflow
+notices.tar.gz
+source.tar.gz
+
+# Editor/backup junk
+*~
+*.bak
+*.orig
+*.rej

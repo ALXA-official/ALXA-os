@@ -1,0 +1,94 @@
+Magnesium OS — third-party notices
+===================================
+
+Magnesium OS is distributed as a bootable ISO (Linux kernel + the project's own
+userspace) and, optionally, a separate data disk image. This file lists every
+component that is shipped in those downloads, the license it is under, and where
+its source can be obtained. Full license texts are in LICENSES/.
+
+The short version: our own code is MIT, the kernel is GPL-2.0, the bootloader is
+BSD-2-Clause, the C library parts statically linked into the init program are
+LGPL-2.1, and the icon glyphs come from Lucide (ISC). See SOURCE_OFFER.md for how
+to obtain corresponding source for everything we ship.
+
+
+1. Magnesium OS userspace — MIT
+   Files: everything in this repository that is not listed below (boot.c, shell.c,
+   cmds.c, gfx.c, net.c, users.c, editor.c, registry.c, gui_apps.c, media_apps.c,
+   imgcodec.c, cursorfile.c, extapp.c, shell/*, session/*, tests/*, build.sh,
+   make-iso.py, run-qemu.sh, run-web.sh, tools/*, the 8x16 pixel font in
+   font8x16.h, and the BDF fonts in overlay/share/fonts).
+   Copyright (c) 2026 alxa. License: LICENSES/MIT.txt (also LICENSE).
+
+2. Linux kernel 6.12.1 — GPL-2.0-only
+   Shipped as: /boot/bzImage inside the ISO.
+   Copyright (C) Linus Torvalds and the Linux kernel contributors.
+   License: LICENSES/GPL-2.0.txt, with the user-space API exception in
+   LICENSES/Linux-syscall-note.txt applying to uapi headers only.
+   Source: the unmodified upstream release tarball published by kernel.org, plus
+   this project's kernel configuration (kernel.config) and the build recipe
+   (build.sh). See SOURCE_OFFER.md.
+   Note: the kernel is compiled with CONFIG_MODULES unset, so no loadable kernel
+   modules are distributed.
+
+3. Limine bootloader — BSD-2-Clause
+   Shipped as: /boot/limine/limine-bios.sys, limine-bios-cd.bin,
+   limine-uefi-cd.bin and /EFI/BOOT/BOOTX64.EFI inside the ISO, built from
+   https://github.com/limine-bootloader/limine at commit
+   aad3edd370955449717a334f0289dee10e2c5f01 (v8.x-binary branch, prebuilt
+   release binaries, redistributed unmodified).
+   Copyright (C) 2019-2026 Mintsuki and contributors.
+   License: LICENSES/BSD-2-Clause-Limine.txt (the notice required by clause 1 and
+   clause 2 is reproduced here and inside the ISO under /licenses/).
+
+4. GNU C Library (glibc) and libxcrypt — LGPL-2.1
+   Statically linked into the `init` program (which is also /sbin/passwd and
+   /sbin/mg-auth) and therefore shipped inside the ISO's initramfs.
+   glibc: Copyright (C) Free Software Foundation, Inc. — LGPL-2.1-or-later.
+   libxcrypt (`crypt()`): Copyright (C) the libxcrypt contributors — LGPL-2.1.
+   License: LICENSES/LGPL-2.1.txt.
+   Because these libraries are linked statically, SOURCE_OFFER.md records the
+   written offer to supply the library sources and the object files needed to
+   relink the program against a modified library, as LGPL-2.1 section 6 requires.
+
+5. stb_image (v2.34) — public domain / MIT (dual)
+   Vendored unmodified as third_party/stb_image.h.
+   Copyright (c) 2017 Sean Barrett. License: third_party/LICENSE.stb.
+
+6. pl_mpeg — MIT
+   Vendored unmodified as third_party/pl_mpeg.h.
+   Copyright (c) Dominic Szablewski. See the SPDX header at the top of the file
+   and LICENSES/MIT.txt.
+
+7. Lucide icon glyphs — ISC
+   The icon glyph shapes inside overlay/share/icons/*.png are derived from
+   https://lucide.dev (lucide-static 0.460.0) by tools/make-icons.js. The tiles,
+   gradients and colours are original to this project.
+   Copyright (c) 2026 Lucide Icons and Contributors.
+   License: LICENSES/ISC-Lucide.txt.
+
+8. Build tools (not distributed)
+   pycdlib, used by make-iso.py to write the ISO, is a build-time dependency and
+   is not included in any download. The ISO also does not contain any compiler,
+   linker or package-manager output from the build host other than the items
+   listed above.
+
+
+Trademarks
+----------
+"Linux" is a registered trademark of Linus Torvalds. "Limine", "Lucide" and
+"GitHub" are trademarks or names of their respective owners. Magnesium OS is an
+independent hobby operating system: it is not affiliated with, endorsed by, or
+sponsored by the Linux kernel project, the Linux Foundation, or any of the
+projects listed above. Their names appear here and in the documentation only to
+describe and credit the components we use.
+
+Magnesium OS does not use the names, logos, icons, sounds or other brand assets
+of Microsoft Windows, Apple macOS, ChromeOS or any other commercial operating
+system. Its look is an original design ("VaporGlass").
+
+
+Contact
+-------
+Open an issue at https://github.com/ALXA-official/ALXA-os for any licensing
+question or to request corresponding source.

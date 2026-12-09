@@ -61,7 +61,7 @@ outside this repo.
 | Custom accent colours | Done | 8 accents plus manual hex overrides. |
 | Interface scaling | Missing | Only the screen resolution can change. |
 | Smooth fonts | Done | Anti-aliased 8x16 and 16x32 glyph tables in `gfx.c`. |
-| Aero-style glass | Done (own design) | VaporGlass: blur, translucency and sheen. This is our own look, not a copy of any other OS. |
+| Frosted glass | Done (own design) | VaporGlass: blur, translucency and sheen. This is our own look, drawn from scratch, not a copy of any other OS's assets or icons. |
 | 60 Hz and higher refresh | Done | 24 to 240 Hz (200 fps preset), default 60 Hz. Settings > Display has an Unlimited frame rate checkbox for no cap at all. |
 | Custom mouse cursor | Done | PNG, `.cur` and `.ani` (animated). Animation verified in the software path only. |
 
