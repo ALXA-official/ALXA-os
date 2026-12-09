@@ -27,6 +27,14 @@ jobs:
           gcc -std=gnu11 -Wall -I. -Ishell tests/texteditor-test.c -o /tmp/magnesium-texteditor-test
           /tmp/magnesium-texteditor-test
 
+      - name: Desktop render test (off-screen, host)
+        run: |
+          gcc -O2 -I. -Ishell tests/desktop-test.c shell/gui.c shell/icons.c \
+            shell/startmenu.c shell/texteditor.c gui_apps.c media_apps.c imgcodec.c \
+            cursorfile.c extapp.c net.c registry.c users.c line.c cmds.c shell.c \
+            editor.c gfx.c session/supervise.c -o /tmp/magnesium-desktop-test -lcrypt -lm
+          /tmp/magnesium-desktop-test
+
       - name: Build kernel + initramfs + disk
         run: |
           chmod +x build.sh run-qemu.sh run-web.sh tests/vm-test.sh
@@ -60,6 +68,21 @@ jobs:
           cat boot-net.log
           grep -q "virtio_net" boot-net.log
           grep -q "10.0.2.15" boot-net.log
+
+      - name: TEMP surface vm-test results
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import os
+          for name in ("boot1.log", "boot2.log"):
+              if not os.path.exists(name):
+                  print(f"::warning title=missing::{name} not produced"); continue
+              data = open(name, "rb").read().decode("utf-8", "replace")
+              lines = [l for l in data.splitlines() if "desk.ppm" in l or "1440015" in l or "PASS:" in l or "FAIL:" in l]
+              msg = "\n".join(lines[-12:])
+              msg = msg.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+              print(f"::warning title=vmtest {name}::" + msg[:900])
+          PY
 
       - name: Full system test (accounts, permissions, saving to disk)
         continue-on-error: true
