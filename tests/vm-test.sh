@@ -7,6 +7,14 @@ set -u
 cd "$(dirname "$0")/.."
 cp disk.img test-disk.img
 
+# A disk image left half-written by an interrupted QEMU run (for example a boot
+# test killed by 'timeout') has a stale ext2 inode bitmap. Booting it makes every
+# mkdir/save fail ("inode number already in use") and first-start setup can never
+# finish, so repair the scratch copy before handing it to the guest.
+if command -v e2fsck >/dev/null 2>&1; then
+  e2fsck -f -y -q test-disk.img >/dev/null 2>&1 || true
+fi
+
 LOG=""; QPID=""
 
 vm_start() {          # vm_start LOGFILE
@@ -61,6 +69,15 @@ boot1() {
   vm_cmd "echo persisted > ~/note.txt"
   vm_cmd "cat ~/note.txt"
   vm_cmd id
+  # Desktop smoke test: draw one real frame off-screen (no display needed) so the
+  # whole compositor runs inside the kernel - wallpaper blit, glass blur cache,
+  # taskbar and a Settings window. 800x600 PPM + 15 byte header = 1440015 bytes.
+  vm_cmd "export MG_TEST_FB=/tmp/desk.ppm"
+  vm_cmd "export MG_TEST_RES=800x600"
+  vm_cmd "export MG_TEST_ONCE=1"
+  vm_cmd "export MG_TEST_OPEN=settings_dp"
+  vm_cmd "desktop"
+  vm_cmd "ls -l /tmp/desk.ppm"
   vm_send reboot
 }
 
@@ -82,6 +99,7 @@ check boot1.log "Permission denied"      "regular user is blocked from protected
 check boot1.log "Welcome, root"          "root can log in"
 check boot1.log "uid=0(root)"            "id shows root"
 check boot1.log "persisted"              "root can write into its home"
+check boot1.log "1440015"                "desktop renders a frame inside the OS"
 
 echo "== boot 2: everything must still be there =="
 vm_start boot2.log; boot2; vm_stop

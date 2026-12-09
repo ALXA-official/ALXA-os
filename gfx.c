@@ -270,6 +270,7 @@ static int pref_hz = 60;
 static long long pace_us = 1000000 / 60;
 static long long last_present_us = 0;
 static int present_pending = 0;
+static unsigned long long frames_presented;   /* frames that really reached the display */
 
 static long long mono_us(void) {
     struct timespec ts;
@@ -411,17 +412,21 @@ int gfx_cursor_set(const uint32_t *argb, int w, int h, int hot_x, int hot_y) {
 }
 int gfx_cursor_is_custom(void) { return cur_custom; }
 
-/* Set the target refresh rate (24..240 Hz). Switches the display to the
- * matching mode when the hardware offers one at the current resolution. */
+/* Set the target refresh rate. 0 means "unlimited": a frame is presented the
+ * moment it is ready. 24..240 caps presentation to that rate and switches the
+ * display to the matching mode when the hardware offers one at the current
+ * resolution. */
 int gfx_set_refresh(int hz) {
-    if (hz < 24) hz = 24;
+    if (hz < 0) hz = 0;
     if (hz > 240) hz = 240;
     pref_hz = hz;
-    pace_us = 1000000LL / hz;
-    if (!G.open || G.test_ppm[0] || G.drm_fd < 0 || !G.info.modeset) return 0;
+    pace_us = hz > 0 ? 1000000LL / hz : 0;
+    if (hz == 0 || !G.open || G.test_ppm[0] || G.drm_fd < 0 || !G.info.modeset) return 0;
     return gfx_set_resolution(G.W, G.H);
 }
 int gfx_get_refresh(void) { return pref_hz; }
+/* Number of frames actually presented since boot (for FPS diagnostics). */
+unsigned long long gfx_frame_count(void) { return frames_presented; }
 
 static int is_firmware_driver_name(const char *name) {
     static const char *const fw[] = {
@@ -991,10 +996,13 @@ static void vt_leave_graphics(void) {
 
 /* ---------- Open / Close / Modeset ---------- */
 
+static void blur_cache_clear(void);
+
 static int alloc_comp(int w, int h) {
     uint32_t *nb = calloc((size_t)w * (size_t)h, sizeof(uint32_t));
     if (!nb) return -1;
     free(G.comp);
+    blur_cache_clear();
     G.comp = nb;
     G.W = w;
     G.H = h;
@@ -1573,6 +1581,81 @@ void gfx_rrect_outline(int x, int y, int w, int h, int r, uint32_t rgb) {
     mark_dirty(x, y, x + w, y + h);
 }
 
+/* ---------- VaporGlass backdrop blur ----------
+ * Two things make this cheap enough for 60 fps (or 200 fps) on modest hardware:
+ *  - the running-sum box blur divides by the kernel width with a reciprocal
+ *    multiply instead of three integer divisions per pixel per pass;
+ *  - a small cache remembers, per panel geometry, the backdrop it blurred and
+ *    the blurred result. Frosted glass usually sits on pixels that did not
+ *    change since the last frame (typing, hovering, the pointer moving), so an
+ *    unchanged backdrop costs a memcmp plus a memcpy instead of a full blur.
+ */
+#define BLUR_SLOTS 6
+#define BLUR_SLOT_MAX_PX 1200000        /* per slot: backdrop larger than this is not cached */
+#define BLUR_CACHE_BUDGET (24u * 1024u * 1024u)   /* total pixels kept for blur caching */
+
+struct blur_slot {
+    int valid, x0, y0, w, h, radius;
+    uint32_t *src, *dst;
+    size_t cap;
+};
+static struct blur_slot blur_slots[BLUR_SLOTS];
+static int blur_slot_next;
+static size_t blur_cache_bytes;
+
+static void blur_cache_clear(void) {
+    for (int i = 0; i < BLUR_SLOTS; i++) {
+        free(blur_slots[i].src);
+        free(blur_slots[i].dst);
+        memset(&blur_slots[i], 0, sizeof blur_slots[i]);
+    }
+    blur_slot_next = 0;
+    blur_cache_bytes = 0;
+}
+
+static int blur_region_equal(const uint32_t *snap, const uint32_t *region, int w, int h, int stride) {
+    for (int j = 0; j < h; j++)
+        if (memcmp(region + (size_t)j * stride, snap + (size_t)j * w,
+                   (size_t)w * sizeof(uint32_t)) != 0)
+            return 0;
+    return 1;
+}
+
+static struct blur_slot *blur_slot_take(int x0, int y0, int w, int h, int radius, int *ok) {
+    struct blur_slot *slot = NULL;
+    for (int i = 0; i < BLUR_SLOTS; i++) {
+        struct blur_slot *s = &blur_slots[i];
+        if (s->valid && s->x0 == x0 && s->y0 == y0 && s->w == w && s->h == h && s->radius == radius) {
+            slot = s;
+            break;
+        }
+    }
+    if (!slot) {
+        slot = &blur_slots[blur_slot_next];
+        blur_slot_next = (blur_slot_next + 1) % BLUR_SLOTS;
+        size_t px = (size_t)w * (size_t)h;
+        if (slot->cap < px) {
+            /* Keep the cache inside a fixed memory budget: a panel that does not
+             * fit is simply blurred again every frame (correct, just slower). */
+            size_t want = px * sizeof(uint32_t) * 2u;
+            size_t have = slot->cap * sizeof(uint32_t) * 2u;
+            if (blur_cache_bytes - have + want > BLUR_CACHE_BUDGET) { *ok = 0; return NULL; }
+            uint32_t *ns = realloc(slot->src, px * sizeof(uint32_t));
+            if (!ns) { free(slot->src); free(slot->dst); memset(slot, 0, sizeof *slot); *ok = 0; return NULL; }
+            slot->src = ns;
+            uint32_t *nd = realloc(slot->dst, px * sizeof(uint32_t));
+            if (!nd) { free(slot->src); free(slot->dst); memset(slot, 0, sizeof *slot); *ok = 0; return NULL; }
+            slot->dst = nd;
+            slot->cap = px;
+            blur_cache_bytes = blur_cache_bytes - have + want;
+        }
+        slot->valid = 0;
+        slot->x0 = x0; slot->y0 = y0; slot->w = w; slot->h = h; slot->radius = radius;
+    }
+    *ok = 1;
+    return slot;
+}
+
 /* Fast O(1)-per-pixel 2-pass separable running-sum box blur for VaporGlass */
 void gfx_blur_rect(int x, int y, int w, int h, int radius) {
     if (radius <= 0 || w <= 2 || h <= 2) return;
@@ -1588,8 +1671,34 @@ void gfx_blur_rect(int x, int y, int w, int h, int radius) {
     int bw = x1 - x0, bh = y1 - y0;
     if (bw <= 2 || bh <= 2 || bw > 4096 || bh > 4096) return;
 
+    struct blur_slot *slot = NULL;
+    if ((size_t)bw * (size_t)bh <= BLUR_SLOT_MAX_PX) {
+        int ok = 0;
+        slot = blur_slot_take(x0, y0, bw, bh, radius, &ok);
+        if (!ok) slot = NULL;
+    }
+
+    /* Unchanged backdrop: reuse last frame's blurred pixels. */
+    if (slot && slot->valid &&
+        blur_region_equal(slot->src, &G.comp[(size_t)y0 * G.W + x0], bw, bh, G.W)) {
+        for (int j = 0; j < bh; j++)
+            memcpy(&G.comp[(size_t)(y0 + j) * G.W + x0], slot->dst + (size_t)j * bw,
+                   (size_t)bw * sizeof(uint32_t));
+        mark_dirty(x0, y0, x1, y1);
+        return;
+    }
+
+    /* Snapshot the backdrop before the blur overwrites it. */
+    if (slot) {
+        for (int j = 0; j < bh; j++)
+            memcpy(slot->src + (size_t)j * bw, &G.comp[(size_t)(y0 + j) * G.W + x0],
+                   (size_t)bw * sizeof(uint32_t));
+    }
+
     static uint32_t line[4096];
     int div = 2 * radius + 1;
+    /* 16.16 reciprocal: sr * inv >> 16 == sr / div (max sr = 255*33, no overflow) */
+    uint32_t inv = (65536u + (uint32_t)div - 1u) / (uint32_t)div;
 
     for (int pass = 0; pass < 2; pass++) {
         /* Horizontal running-sum pass */
@@ -1603,7 +1712,7 @@ void gfx_blur_rect(int x, int y, int w, int h, int radius) {
                 sr += (c >> 16) & 255u; sg += (c >> 8) & 255u; sb += c & 255u;
             }
             for (int i = 0; i < bw; i++) {
-                row[i] = ((sr / (uint32_t)div) << 16) | ((sg / (uint32_t)div) << 8) | (sb / (uint32_t)div);
+                row[i] = (((sr * inv) >> 16) << 16) | (((sg * inv) >> 16) << 8) | ((sb * inv) >> 16);
                 int out_i = i - radius; if (out_i < 0) out_i = 0;
                 int in_i  = i + radius + 1; if (in_i >= bw) in_i = bw - 1;
                 uint32_t co = line[out_i], ci = line[in_i];
@@ -1623,7 +1732,7 @@ void gfx_blur_rect(int x, int y, int w, int h, int radius) {
             }
             for (int j = 0; j < bh; j++) {
                 G.comp[(y0 + j) * G.W + xx] =
-                    ((sr / (uint32_t)div) << 16) | ((sg / (uint32_t)div) << 8) | (sb / (uint32_t)div);
+                    (((sr * inv) >> 16) << 16) | (((sg * inv) >> 16) << 8) | ((sb * inv) >> 16);
                 int out_j = j - radius; if (out_j < 0) out_j = 0;
                 int in_j  = j + radius + 1; if (in_j >= bh) in_j = bh - 1;
                 uint32_t co = line[out_j], ci = line[in_j];
@@ -1632,6 +1741,13 @@ void gfx_blur_rect(int x, int y, int w, int h, int radius) {
                 sb += (ci & 255u)         - (co & 255u);
             }
         }
+    }
+
+    if (slot) {   /* remember this result for the next frame */
+        for (int j = 0; j < bh; j++)
+            memcpy(slot->dst + (size_t)j * bw, &G.comp[(size_t)(y0 + j) * G.W + x0],
+                   (size_t)bw * sizeof(uint32_t));
+        slot->valid = 1;
     }
     mark_dirty(x0, y0, x1, y1);
 }
@@ -2079,11 +2195,13 @@ static void write_test_ppm(void) {
 
 void gfx_present(void) {
     if (!G.open) return;
-    /* Frame limiter: present at most once per refresh interval. */
+    /* Frame limiter: present at most once per refresh interval. A target of 0
+     * (unlimited) presents every frame as soon as it is ready. */
     long long now_us = mono_us();
-    if (now_us - last_present_us < pace_us) { present_pending = 1; return; }
+    if (pace_us > 0 && now_us - last_present_us < pace_us) { present_pending = 1; return; }
     last_present_us = now_us;
     present_pending = 0;
+    frames_presented++;
 
     int sw_cur = !G.info.hw_cursor;
     if (sw_cur) {
@@ -2220,7 +2338,7 @@ int gfx_poll_event(int timeout_ms, int extra_fd, int *extra_ready, struct gfx_mo
     /* A frame held back by the refresh limiter goes out as soon as its slot
      * arrives, even if nothing else wakes the loop. */
     if (present_pending) {
-        long long wait_us = pace_us - (mono_us() - last_present_us);
+        long long wait_us = pace_us > 0 ? pace_us - (mono_us() - last_present_us) : 0;
         if (wait_us <= 0) {
             gfx_present();
         } else {
@@ -2356,6 +2474,8 @@ int cmd_display(int argc, char **argv) {
            : "Basic Display Adapter (Firmware Framebuffer Fallback)");
     printf("Kernel drv:   %s (%s)\n", gi.driver, gi.devnode);
     printf("Active mode:  %dx%d @ %d Hz (%d-bit)\n", gi.width, gi.height, gi.hz, gi.bpp);
+    if (pref_hz > 0) printf("Frame rate:   capped at %d fps\n", pref_hz);
+    else             printf("Frame rate:   unlimited (no cap)\n");
     printf("Features:     Page-flip=%s  HW-cursor=%s  Live-modeset=%s\n",
            gi.page_flip ? "yes" : "no (dirty-rect shadow blit)",
            gi.hw_cursor ? "yes" : "no (software cursor)",

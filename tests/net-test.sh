@@ -7,6 +7,14 @@ set -u
 cd "$(dirname "$0")/.."
 cp disk.img test-net-disk.img
 
+# A disk image left half-written by an interrupted QEMU run (for example a boot
+# test killed by 'timeout') has a stale ext2 inode bitmap. Booting it makes every
+# mkdir/save fail ("inode number already in use") and first-start setup can never
+# finish, so repair the scratch copy before handing it to the guest.
+if command -v e2fsck >/dev/null 2>&1; then
+  e2fsck -f -y -q test-net-disk.img >/dev/null 2>&1 || true
+fi
+
 LOG="boot-net.log"; QPID=""
 
 vm_start() {

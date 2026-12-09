@@ -186,7 +186,13 @@ static void first_start(void) {
         }
         memset(pw, 0, sizeof pw);
     }
-    if (users_save() < 0) puts("Warning: could not save the accounts.");
+    if (users_save() < 0) {
+        /* The accounts only exist in memory now, so the next login cycle will
+           run setup again. Say so clearly instead of looping silently. */
+        puts("\nError: the accounts could not be saved to the data disk.");
+        puts("The disk may be damaged or full. Setup will start again.");
+        sleep(3);
+    }
     else if (!persistent) puts("\nNote: no disk is attached, so accounts are lost when you reboot (see README).");
     puts("");
 }

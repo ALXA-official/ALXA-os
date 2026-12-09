@@ -124,6 +124,14 @@ struct cfg {
 };
 static struct cfg cf;
 
+/* Time to draw the last desktop frame (presenting is separate/vsync-bound). */
+static double last_frame_ms;
+static long long ui_now_us(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (long long)t.tv_sec * 1000000LL + t.tv_nsec / 1000;
+}
+
 /* Cached static wallpaper buffer so complex Aurora/Nebula/Prism art draws in <0.4ms */
 static uint32_t *wp_cache;
 static int wp_w, wp_h, wp_pat;
@@ -294,7 +302,10 @@ static void load_cfg(void) {
     snprintf(cf.pic_path, sizeof cf.pic_path, "%s", reg_eff("Desktop/Picture", ""));
     snprintf(cf.cursor_path, sizeof cf.cursor_path, "%s", reg_eff("Display/CursorFile", ""));
     cf.refresh = reg_eff_int("Display/Refresh", 60);
-    if (cf.refresh != gfx_get_refresh()) gfx_set_refresh(cf.refresh);
+    if (cf.refresh < 0) cf.refresh = 0;
+    /* Unlimited (Display/Unlimited=1) means "no cap": gfx_set_refresh(0). */
+    int hz = reg_eff_int("Display/Unlimited", 0) ? 0 : (cf.refresh > 0 ? cf.refresh : 60);
+    if (hz != gfx_get_refresh()) gfx_set_refresh(hz);
     sync_cursor();
     cf.desk_icons = reg_eff_int("Desktop/Icons", 1);
     cf.floating_bar = opt_index("Floating|Docked", reg_eff("Taskbar/Style", t == 7 ? "Docked" : "Floating")) == 0;
@@ -1005,7 +1016,8 @@ static void draw_dialog(void) {
 enum { R_HEAD, R_INFO, R_TOGGLE, R_CHOICE, R_TEXT, R_BUTTON, R_APP, R_DRV };
 enum {
     I_OS, I_KERNEL, I_MEM, I_UPTIME, I_TIME, I_USER, I_HOME, I_ACCOUNTS,
-    I_RAM, I_DATA, I_POLICY, I_REG, I_GPU, I_GPUMODE, I_NET_ADAPTER, I_NET_ADDR
+    I_RAM, I_DATA, I_POLICY, I_REG, I_GPU, I_GPUMODE, I_NET_ADAPTER, I_NET_ADDR,
+    I_FRAMETIME
 };
 enum {
     B_REBOOT, B_HALT, B_LOGOUT, B_SETTIME, B_PASSWD, B_REGEDIT, B_RESET,
@@ -1049,7 +1061,9 @@ static const struct row r_display[] = {
     CHO("Font smoothing", "Anti-aliased smooth, LCD subpixel, or crisp bitmap", "Display/FontSmoothing", FONT_LIST, "Smooth"),
     CHO("Wallpaper", "Aurora, gradient, nebula, prism, grid, solid, or picture", "Desktop/Background", BG_LIST, "Aurora"),
     { R_TEXT, "Wallpaper picture file", "Used by Picture wallpaper: BMP, PNG, JPG, GIF, TGA and more", "Desktop/Picture", 0, "", 0, 0 },
-    CHO("Refresh rate", "Target frame rate; the nearest display mode is chosen", "Display/Refresh", "24|30|60|75|90|120|144|165|240", "60"),
+    CHO("Refresh rate", "Frame rate cap: 60 Hz by default, 200 fps for fast panels", "Display/Refresh", "24|30|60|75|90|120|144|165|200|240", "60"),
+    TOG("Unlimited frame rate", "No cap: draw every frame as fast as the machine allows", "Display/Unlimited", "0"),
+    INFO("Frame draw time", "Time to draw one desktop frame, and the active cap", I_FRAMETIME),
     { R_TEXT, "Cursor image file", "PNG, .cur or .ani up to 64x64 px; empty = built-in arrow", "Display/CursorFile", 0, "", 0, 0 },
 };
 
@@ -1321,6 +1335,12 @@ static void info_text(int id, char *b, size_t n) {
     case I_REG:
         snprintf(b, n, "System %d values, User %d values", reg_count(HIVE_SYSTEM), reg_count(HIVE_USER));
         break;
+    case I_FRAMETIME: {
+        int hz = gfx_get_refresh();
+        if (hz > 0) snprintf(b, n, "%.1f ms/frame \xc2\xb7 capped at %d fps", last_frame_ms, hz);
+        else        snprintf(b, n, "%.1f ms/frame \xc2\xb7 unlimited", last_frame_ms);
+        break;
+    }
     }
 }
 
@@ -2535,9 +2555,9 @@ static void draw_wallpaper(void) {
         gfx_gradient_v(0, 0, W, H, cf.p.desk_top, cf.p.desk_bot);
         return;
     }
-    for (int y = 0; y < H; y++) {
-        for (int x = 0; x < W; x++) gfx_put(x, y, wp_cache[y * W + x]);
-    }
+    /* One clipped blit: a per-pixel gfx_put() loop cost several milliseconds a
+     * frame and dominated the whole desktop. */
+    gfx_blit(0, 0, W, H, wp_cache, W);
 }
 
 /* ================= Desktop Shortcut Icons & Right-Click Context Menu ================= */
@@ -3434,7 +3454,9 @@ int gui_run(void) {
         if (video_playing) need_draw = 1;
 
         if (need_draw) {
-            render_desktop();
+            long long t0 = ui_now_us();
+            render_desktop();                 /* present is paced/vsync-bound, so only draw time is measured */
+            last_frame_ms = (double)(ui_now_us() - t0) / 1000.0;
             gfx_present();
             need_draw = 0;
         } else {
@@ -3448,7 +3470,13 @@ int gui_run(void) {
 
         int pty_ready = 0;
         struct gfx_mouse mev;
-        int k = gfx_poll_event((video_playing || ext_count() > 0 || cur_data.nsteps > 1) ? 16 : 250, term.pty_fd, &pty_ready, &mev);
+        /* While something animates, wake up once per target frame; unlimited
+         * (0) means do not sleep at all. Idle stays at 250 ms. */
+        int animating = video_playing || ext_count() > 0 || cur_data.nsteps > 1;
+        int hz_now = gfx_get_refresh();
+        int frame_ms = hz_now > 0 ? 1000 / hz_now : 1;
+        if (frame_ms < 1) frame_ms = 1;
+        int k = gfx_poll_event(animating ? frame_ms : 250, term.pty_fd, &pty_ready, &mev);
         if (pty_ready) {
             int r = term_pump();
             if (r < 0) {

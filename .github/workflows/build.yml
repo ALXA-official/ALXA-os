@@ -49,7 +49,7 @@ jobs:
             -vga none -device virtio-gpu-pci,xres=1280,yres=800 \
             -display none -serial file:boot-gpu.log -m 256M \
             -nic user,model=virtio-net-pci \
-            -drive file=disk.img,if=virtio,format=raw || true
+            -drive file=disk.img,if=virtio,format=raw,snapshot=on || true
           cat boot-gpu.log
           grep -q "Magnesium OS.*GPU-KMS.*driver=virtio_gpu" boot-gpu.log
 
