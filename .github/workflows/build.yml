@@ -69,6 +69,10 @@ jobs:
           grep -q "virtio_net" boot-net.log
           grep -q "10.0.2.15" boot-net.log
 
+      - name: Full system test (accounts, permissions, saving to disk)
+        continue-on-error: true
+        run: ./tests/vm-test.sh
+
       - name: TEMP surface vm-test results
         if: always()
         run: |
@@ -83,10 +87,6 @@ jobs:
               msg = msg.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
               print(f"::warning title=vmtest {name}::" + msg[:900])
           PY
-
-      - name: Full system test (accounts, permissions, saving to disk)
-        continue-on-error: true
-        run: ./tests/vm-test.sh
 
       - name: Show test logs
         if: always()
