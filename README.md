@@ -172,7 +172,8 @@ Keys: `Ctrl+G` (`F1`) Start, `Ctrl+N` (`F6`) next window, `F4` close window,
 The desktop uses **VaporGlass**: translucent frosted panels with a real
 backdrop-blur of the wallpaper behind them, smooth anti-aliased fonts
 (Smooth / Subpixel / Crisp modes), and the original **12 Mg** periodic-table
-design language (element tiles, atomic-number badges) — no copied Aero assets.
+design language (element tiles, atomic-number badges). The look, the icons
+and the sounds are original work — nothing is copied from another OS.
 
 - **8 themes:** Magnesium, Frost, Aurora, Obsidian, Ember, Cobalt, Sakura,
   Classic — plus 8 accents and 6 wallpapers (Aurora, Gradient, Nebula, Prism,
@@ -265,18 +266,38 @@ VirtIO-GPU KMS modes on every push.
 
 ## Licensing
 
-- Code in this repository is MIT licensed (see `LICENSE`). It is original work,
-  not copied from BusyBox or any other GPL project.
-- The Linux kernel is **not** included. It is downloaded from kernel.org at
-  build time and is licensed under GPL-2.0. If you distribute a kernel binary
-  built from it, you must also provide the corresponding kernel source and
-  `kernel.config`.
-- Password hashing uses the C library's `crypt()` (libxcrypt, LGPL). The
-  binaries are statically linked; if you distribute them, keep the LGPL
-  obligations of the libraries in mind.
-- "Linux" is a trademark of Linus Torvalds. Magnesium OS is an independent project
-  and is not affiliated with or endorsed by the Linux kernel project or the
-  Linux Foundation.
+Magnesium OS is MIT licensed (see `LICENSE`). The code in this repository is
+original work: it is not copied from BusyBox, Linux's userspace or any other GPL
+project. Every component that ships in a release is listed, with its license and
+copyright line, in **[`NOTICE`](NOTICE)**, and the full license texts are in
+[`LICENSES/`](LICENSES/). The written offer of corresponding source that
+accompanies each binary release is **[`SOURCE_OFFER.md`](SOURCE_OFFER.md)**.
+
+Summary of what is in a download:
+
+| Component | Where | License |
+| --- | --- | --- |
+| Shell, desktop, apps, fonts, build scripts | everything not listed below | MIT (ours) |
+| Linux kernel 6.12.1 (`/boot/bzImage`) | unmodified kernel.org tree + `kernel.config` | GPL-2.0-only |
+| Limine bootloader binaries | `/boot/limine/*`, `/EFI/BOOT/BOOTX64.EFI` | BSD-2-Clause |
+| glibc + libxcrypt (statically linked into `init`) | `/init` | LGPL-2.1 |
+| stb_image, pl_mpeg | `third_party/` | public domain/MIT, MIT |
+| Lucide icon glyphs | `/share/icons/*.png` | ISC |
+
+The ISO carries all of this inside it at `/licenses/` (the running system keeps
+it at `/share/licenses/`), so the notices travel with the medium. If you redistribute a modified build, keep `NOTICE` and `LICENSES/`
+with it, and note that the kernel is GPL-2.0: publishing a patched kernel means
+publishing your patches to it (the userspace stays MIT).
+
+Trademarks: "Linux" is a registered trademark of Linus Torvalds. Magnesium OS is
+an independent hobby project; it is not affiliated with, endorsed by or sponsored
+by the Linux kernel project, the Linux Foundation, Microsoft, Apple or any other
+vendor. The names of other systems appear in the docs only for comparison. The
+desktop's look is an original design ("VaporGlass"); no artwork, icons or sounds
+were copied from Windows, macOS or ChromeOS.
+
+This is a good-faith compliance pass, not legal advice — see the last section of
+`SOURCE_OFFER.md`.
 
 
 ## Bundled font files

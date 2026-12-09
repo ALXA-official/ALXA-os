@@ -235,6 +235,14 @@ if [ -d ../overlay ]; then
   cp -a ../overlay/. rootfs/
   rm -f rootfs/bin/.gitkeep
 fi
+# Compliance: carry the notices and license texts of everything inside the image
+# (Limine, the Linux kernel, the LGPL C library, the Lucide-derived icons) so the
+# OS can explain itself at /share/licenses - see NOTICE and SOURCE_OFFER.md.
+mkdir -p rootfs/share/licenses
+for f in LICENSE NOTICE SOURCE_OFFER.md kernel.config; do
+  if [ -f "../$f" ]; then cp "../$f" rootfs/share/licenses/; fi
+done
+if [ -d ../LICENSES ]; then cp -a ../LICENSES/. rootfs/share/licenses/; fi
 # --owner=0:0 makes every file belong to root inside Magnesium OS, not to whoever built it.
 (cd rootfs && find . | cpio -o -H newc --owner=0:0 2>/dev/null | gzip > ../../initramfs.gz)
 if zcat ../initramfs.gz | cpio -tv 2>/dev/null | awk '{print $3}' | grep -qv '^root$'; then

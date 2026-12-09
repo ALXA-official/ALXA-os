@@ -72,7 +72,48 @@ def fetch_limine(cache_dir):
     return cache_dir
 
 
-def build_iso(kernel, initrd, limine_dir, out, version):
+# Compliance files copied into the ISO under /licenses. The ISO 9660 names are
+# what a plain 8.3 reader sees; Rock Ridge and Joliet carry the real file names.
+# The Limine bootloader is redistributed inside this ISO, and the Linux kernel is
+# distributed on it, so the notices and license texts have to travel with the
+# medium - see NOTICE and SOURCE_OFFER.md.
+LICENSE_FILES = [
+    ("NOTICE", "NOTICE.TXT"),
+    ("SOURCE_OFFER.md", "SOURCEOF.MD"),
+    ("LICENSE", "LICENSE.TXT"),
+    ("LICENSES/README.md", "README.MD"),
+    ("LICENSES/MIT.txt", "MIT.TXT"),
+    ("LICENSES/GPL-2.0.txt", "GPL2.TXT"),
+    ("LICENSES/Linux-syscall-note.txt", "SYSCALL.TXT"),
+    ("LICENSES/LGPL-2.1.txt", "LGPL21.TXT"),
+    ("LICENSES/BSD-2-Clause-Limine.txt", "LIMINE.TXT"),
+    ("LICENSES/ISC-Lucide.txt", "LUCIDE.TXT"),
+    ("build.sh", "BUILD.SH"),
+    ("make-iso.py", "MAKEISO.PY"),
+    # The exact kernel configuration is part of the GPL source offer, so ship it
+    # on the medium too when a build has produced one.
+    ("kernel.config", "KERNEL.CFG"),
+]
+
+
+def add_licenses(iso, repo_dir, add_file):
+    """Copy the project's notices and license texts into /licenses."""
+    iso.add_directory("/LICENSES", rr_name="licenses", joliet_path="/licenses")
+    added = 0
+    for rel, iso_name in LICENSE_FILES:
+        src = os.path.join(repo_dir, rel)
+        if not os.path.isfile(src):
+            print(f"warning: {rel} missing, not added to the ISO")
+            continue
+        with open(src, "rb") as f:
+            data = f.read()
+        name = os.path.basename(rel)
+        add_file(data, f"/LICENSES/{iso_name};1", name, f"/licenses/{name}")
+        added += 1
+    return added
+
+
+def build_iso(kernel, initrd, limine_dir, out, version, repo_dir=None):
     import pycdlib
 
     def read(path):
@@ -91,6 +132,10 @@ def build_iso(kernel, initrd, limine_dir, out, version):
     def add_file(data, iso_path, rr_name, joliet_path):
         iso.add_fp(io.BytesIO(data), len(data), iso_path=iso_path,
                    rr_name=rr_name, joliet_path=joliet_path)
+
+    # Licenses/notices first, so a failure here is noticed before the big files.
+    if repo_dir:
+        add_licenses(iso, repo_dir, add_file)
 
     add_file(LIMINE_CONF.format(version=version).encode(), "/BOOT/LIMINE/LIMINE.CFG;1", "limine.conf", "/boot/limine/limine.conf")
     add_file(read(os.path.join(limine_dir, "limine-bios.sys")), "/BOOT/LIMINE/LIMINE_B.SYS;1",
@@ -133,7 +178,7 @@ def main():
         sys.exit("error: pycdlib is missing; install it with: pip install pycdlib")
 
     limine_dir = fetch_limine(args.limine_cache)
-    build_iso(args.kernel, args.initrd, limine_dir, args.out, version)
+    build_iso(args.kernel, args.initrd, limine_dir, args.out, version, repo_dir=here)
     print(f"Wrote {args.out} ({os.path.getsize(args.out) // 1024} KiB)")
 
 
