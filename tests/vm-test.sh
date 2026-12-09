@@ -61,6 +61,8 @@ boot1() {
   vm_wait "Welcome, tester" 1 || return 1;      sleep 3
   vm_cmd whoami
   vm_cmd "cat /data/etc/shadow"
+  # Compliance files must be inside the image, not only in the git repository.
+  vm_cmd "ls /share/licenses"
   vm_cmd "touch /bin/x"
   vm_cmd exit
   vm_wait "magnesium login: " 2 || return 1;         vm_send root
@@ -100,6 +102,10 @@ check boot1.log "Welcome, root"          "root can log in"
 check boot1.log "uid=0(root)"            "id shows root"
 check boot1.log "persisted"              "root can write into its home"
 check boot1.log "1440015"                "desktop renders a frame inside the OS"
+check boot1.log "GPL-2.0.txt"             "kernel license text ships in the OS"
+check boot1.log "LGPL-2.1.txt"            "LGPL text ships in the OS"
+check boot1.log "BSD-2-Clause-Limine.txt" "Limine notice ships in the OS"
+check boot1.log "SOURCE_OFFER.md"         "written source offer ships in the OS"
 
 echo "== boot 2: everything must still be there =="
 vm_start boot2.log; boot2; vm_stop
