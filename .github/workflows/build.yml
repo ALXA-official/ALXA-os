@@ -127,11 +127,18 @@ jobs:
           tar czf notices.tar.gz NOTICE SOURCE_OFFER.md LICENSE LICENSES
           # Corresponding source: our userspace plus the exact kernel config. The
           # kernel itself is unmodified upstream 6.12.1 (see SOURCE_OFFER.md).
-          tar czf source.tar.gz \
+          # Write outside the tree so tar never reads the file it is writing.
+          tar czf /tmp/source.tar.gz \
             --exclude=./.git --exclude=./build --exclude='*.iso' --exclude='*.tar.gz' \
             --exclude=./bzImage --exclude=./initramfs.gz --exclude=./disk.img \
             --exclude=./init --exclude='*.log' --exclude='*.img' .
-          tar tzf notices.tar.gz | head -20
+          mv /tmp/source.tar.gz source.tar.gz
+          tar tzf notices.tar.gz > /tmp/notices.list
+          head -20 /tmp/notices.list
+          tar tzf source.tar.gz > /tmp/source.list
+          grep -qx './NOTICE' /tmp/source.list
+          grep -qx './LICENSES/GPL-2.0.txt' /tmp/source.list
+          grep -qx './kernel.config' /tmp/source.list
           echo "NOTICES_FILE=notices.tar.gz" >> "$GITHUB_ENV"
           echo "SOURCE_FILE=source.tar.gz" >> "$GITHUB_ENV"
           ls -l notices.tar.gz source.tar.gz
