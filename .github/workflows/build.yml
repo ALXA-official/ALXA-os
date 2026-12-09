@@ -73,6 +73,22 @@ jobs:
         continue-on-error: true
         run: ./tests/vm-test.sh
 
+      - name: Assert licenses inside the running OS
+        run: |
+          # The full system test boots the real initramfs; this asserts that the
+          # guest can see the notices, so a silently skipped copy cannot ship.
+          miss=0
+          for f in NOTICE SOURCE_OFFER.md GPL-2.0.txt LGPL-2.1.txt \
+                   BSD-2-Clause-Limine.txt ISC-Lucide.txt; do
+            if grep -q -F -- "$f" boot1.log; then
+              echo "PASS: /share/licenses/$f is visible inside the OS"
+            else
+              echo "FAIL: $f is missing from the running OS"
+              miss=1
+            fi
+          done
+          exit "$miss"
+
       - name: Show test logs
         if: always()
         run: |
